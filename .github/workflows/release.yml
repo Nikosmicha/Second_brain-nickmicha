@@ -102,8 +102,16 @@ jobs:
         run: |
           pnpm --filter app tauri android init --ci
           cp -r apps/app/src-tauri/icons/android/* apps/app/src-tauri/gen/android/app/src/main/res/
+      - uses: gradle/actions/setup-gradle@v4
       - name: Build APK
-        run: pnpm --filter app tauri android build --apk --target aarch64 --ci
+        # Maven Central sometimes answers 429 (Too Many Requests) to shared runners: retry with a pause.
+        run: |
+          for attempt in 1 2 3 4; do
+            if pnpm --filter app tauri android build --apk --target aarch64 --ci; then exit 0; fi
+            [ "$attempt" = 4 ] && exit 1
+            echo "::warning::APK build attempt $attempt failed, retrying in $((attempt * 60)) s"
+            sleep $((attempt * 60))
+          done
       - name: Sign APK
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
