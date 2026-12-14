@@ -1,9 +1,11 @@
 // Offline για την αυτόνομη έκδοση. Αλλάζεις το VERSION σε κάθε νέα έκδοση της εφαρμογής.
 const VERSION = 'metrima-v3';
-const FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
-  './fonts/manrope-greek.woff2', './fonts/manrope-latin.woff2'];
+const FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
+const OPTIONAL = ['./fonts/manrope-greek.woff2', './fonts/manrope-latin.woff2']; // αν λείπουν, χρησιμοποιείται η γραμματοσειρά του συστήματος
 
-self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
+self.addEventListener('install', e => e.waitUntil(caches.open(VERSION)
+  .then(c => c.addAll(FILES).then(() => Promise.all(OPTIONAL.map(f => c.add(f).catch(() => {})))))
+  .then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 
