@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Build llama.cpp optimised even in test builds (debug llama.cpp is far too slow).
+  LLAMA_LIB_PROFILE: Release
+  CARGO_TERM_COLOR: always
+
+jobs:
+  typescript:
+    name: TypeScript — lint, typecheck, tests, build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:secrets
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  rust:
+    name: Rust — tests + real AI model smoke test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries for Tauri on Linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            librsvg2-dev libayatana-appindicator3-dev patchelf
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/app/src-tauri
+      - name: Build the UI (embedded into the app at compile time)
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter app build
+      - name: cargo clippy
+        working-directory: apps/app/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Find the small test model (Qwen3.5 0.8B, Q4_K_M)
+        id: model
+        run: |
+          FILE=$(curl -sf https://huggingface.co/api/models/unsloth/Qwen3.5-0.8B-GGUF/tree/main \
+            | jq -r '[.[] | select(.path | test("Q4_K_M\\.gguf$"))][0].path')
+          test -n "$FILE" && test "$FILE" != "null"
+          echo "file=$FILE" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/sb-models
+          key: model-${{ steps.model.outputs.file }}
+      - name: Download the test model (only if not cached)
+        run: |
+          mkdir -p ~/sb-models
+          if [ ! -s ~/sb-models/test.gguf ]; then
+            curl -L --fail --retry 3 -o ~/sb-models/test.gguf \
+              "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/${{ steps.model.outputs.file }}"
+          fi
+          ls -lh ~/sb-models
+      - name: cargo test (including the model smoke test)
+        working-directory: apps/app/src-tauri
+        run: SB_TEST_MODEL="$HOME/sb-models/test.gguf" cargo test -- --include-ignored --nocapture

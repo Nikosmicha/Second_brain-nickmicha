@@ -1,0 +1,27 @@
+# Dependencies & builds
+node_modules/
+dist/
+target/
+*.tsbuildinfo
+apps/app/src-tauri/gen/
+
+# Never commit personal data, models or secrets
+*.gguf
+*.gguf.part
+.env
+.env.*
+!.env.example
+secrets.env
+*.jks
+*.keystore
+keystore.properties
+/vault/
+/Second Brain/
+.kos/
+!fixtures/**/.kos/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

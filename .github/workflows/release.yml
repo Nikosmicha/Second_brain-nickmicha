@@ -1,0 +1,128 @@
+name: Release — Windows installer + Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.0.1-phase0)"
+        required: true
+        default: "v0.0.1-phase0"
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  LLAMA_LIB_PROFILE: Release
+  CARGO_TERM_COLOR: always
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/app/src-tauri
+      - run: pnpm install --frozen-lockfile
+      - name: Build
+        run: pnpm --filter app tauri build --bundles nsis
+      - name: Rename installer
+        shell: bash
+        run: |
+          mkdir -p out
+          cp apps/app/src-tauri/target/release/bundle/nsis/*.exe "out/SecondBrain-${TAG}-windows-setup.exe"
+          ls -l out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          target_commitish: ${{ github.sha }}
+          name: Second Brain ${{ env.TAG }}
+          prerelease: true
+          body_path: .github/release-notes.md
+          files: out/*
+
+  android:
+    name: Android APK (arm64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: Android NDK
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-}"
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
+            sdkmanager --install "ndk;27.2.12479018"
+            NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          fi
+          echo "NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_API_LEVEL=24" >> "$GITHUB_ENV"
+          echo "Using NDK at $NDK"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/app/src-tauri
+      - run: pnpm install --frozen-lockfile
+      - name: Generate the Android project
+        run: |
+          pnpm --filter app tauri android init --ci
+          cp -r apps/app/src-tauri/icons/android/* apps/app/src-tauri/gen/android/app/src/main/res/
+      - name: Build APK
+        run: pnpm --filter app tauri android build --apk --target aarch64 --ci
+      - name: Sign APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/key.jks"
+            export KS_PASS="$KEYSTORE_PASSWORD"
+          else
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: signing with a one-off key (updates will need uninstall first)."
+            export KS_PASS="one-off-$GITHUB_RUN_ID"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/key.jks" -alias secondbrain -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=Second Brain"
+          fi
+          APK=$(find apps/app/src-tauri/gen/android -name "*release-unsigned.apk" | head -1)
+          test -n "$APK"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/zipalign" -p -f 4 "$APK" "$RUNNER_TEMP/aligned.apk"
+          mkdir -p out
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/key.jks" --ks-pass env:KS_PASS --key-pass env:KS_PASS \
+            --out "out/SecondBrain-${TAG}-android-arm64.apk" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify "out/SecondBrain-${TAG}-android-arm64.apk"
+          rm -f "$RUNNER_TEMP/key.jks"
+          ls -l out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          target_commitish: ${{ github.sha }}
+          name: Second Brain ${{ env.TAG }}
+          prerelease: true
+          body_path: .github/release-notes.md
+          files: out/*
