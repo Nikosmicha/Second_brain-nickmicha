@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   LLAMA_LIB_PROFILE: Release
@@ -48,7 +48,14 @@ jobs:
           mkdir -p out
           cp apps/app/src-tauri/target/release/bundle/nsis/*.exe "out/SecondBrain-${TAG}-windows-setup.exe"
           ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SecondBrain-${{ env.TAG }}-windows
+          path: out/*
+          if-no-files-found: error
       - uses: softprops/action-gh-release@v2
+        # Needs "Read and write permissions" for workflows in the repository settings.
+        continue-on-error: true
         with:
           tag_name: ${{ env.TAG }}
           target_commitish: ${{ github.sha }}
@@ -121,7 +128,14 @@ jobs:
           "$BT/apksigner" verify "out/SecondBrain-${TAG}-android-arm64.apk"
           rm -f "$RUNNER_TEMP/key.jks"
           ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SecondBrain-${{ env.TAG }}-android
+          path: out/*
+          if-no-files-found: error
       - uses: softprops/action-gh-release@v2
+        # Needs "Read and write permissions" for workflows in the repository settings.
+        continue-on-error: true
         with:
           tag_name: ${{ env.TAG }}
           target_commitish: ${{ github.sha }}
