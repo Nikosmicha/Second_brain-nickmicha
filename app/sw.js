@@ -1,6 +1,6 @@
 // Offline για την αυτόνομη έκδοση. Αλλάζεις το VERSION σε κάθε νέα έκδοση της εφαρμογής.
-const VERSION = 'metrima-v2';
-const FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png',
+const VERSION = 'metrima-v3';
+const FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
   './fonts/manrope-greek.woff2', './fonts/manrope-latin.woff2'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
