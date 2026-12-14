@@ -9,18 +9,20 @@ on:
         default: "v0.0.1-phase0"
   push:
     tags: ["v*"]
+    # Pushing to a claude/release-* branch builds a test release (the tag is created by GitHub).
+    branches: ["claude/release-*"]
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
   LLAMA_LIB_PROFILE: Release
   CARGO_TERM_COLOR: always
-  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  TAG: ${{ github.event.inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || format('v0.0.1-phase0-build{0}', github.run_number) }}
 
 jobs:
   windows:
