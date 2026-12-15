@@ -1,6 +1,6 @@
 // Offline για την αυτόνομη έκδοση. Αλλάζεις το VERSION σε κάθε νέα έκδοση της εφαρμογής.
-const VERSION = 'metrima-v3';
-const FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
+const VERSION = 'metrima-v4';
+const FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './vendor/supabase-2.119.2.js', './templates/greek-food-lab.json'];
 const OPTIONAL = ['./fonts/manrope-greek.woff2', './fonts/manrope-latin.woff2']; // αν λείπουν, χρησιμοποιείται η γραμματοσειρά του συστήματος
 
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION)
