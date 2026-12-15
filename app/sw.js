@@ -1,5 +1,5 @@
 // Offline για την αυτόνομη έκδοση. Αλλάζεις το VERSION σε κάθε νέα έκδοση της εφαρμογής.
-const VERSION = 'metrima-v5';
+const VERSION = 'metrima-v6';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './vendor/supabase-2.119.2.js', './templates/greek-food-lab.json'];
 const OPTIONAL = ['./fonts/manrope-greek.woff2', './fonts/manrope-latin.woff2']; // αν λείπουν, χρησιμοποιείται η γραμματοσειρά του συστήματος
 

@@ -629,6 +629,7 @@ function vHome() {
   const headline = !P.length ? 'Ξεκίνα από τα προϊόντα σου' : fc == null ? 'Πρόσθεσε τιμές στα υλικά' : `Food cost ${pct(fc)}${gfc != null ? `, στο ${esc(cfg.platform || 'Glovo')} ${pct(gfc)}` : ''}`;
   return `<h1>${headline}</h1>
   <p class="mut">${P.length ? `Στόχος ${pct(t)} · ${att.length ? `<b class="down">${att.length} προϊόντα</b> είναι πάνω από τον στόχο` : 'όλα τα προϊόντα είναι μέσα στον στόχο'}` : 'Πρόσθεσε προϊόντα με τις συνταγές τους, ή φόρτωσε το μενού από τις Ρυθμίσεις.'}</p>
+  ${askCard()}
   <div class="qa"><button class="pri" data-act="scan">${camIcon} Φωτογραφία τιμών</button><button data-act="go" data-v="ylika" data-f="np-item">＋ Νέα τιμή</button><button data-act="go" data-v="timologia">＋ Τιμολόγιο</button><button data-act="newp">＋ Προϊόν</button></div>
   ${S.biz.last ? `<a class="btn" href="#epidrasi" style="width:100%;justify-content:space-between;border-radius:14px;margin-bottom:16px;min-height:52px"><span>Τελευταία ενημέρωση τιμών: ${esc(S.biz.last.sup)} · ${dShort(S.biz.last.d)}</span><span>Δες τι άλλαξε στα προϊόντα ›</span></a>` : ''}
   <div class="grid">
@@ -1105,6 +1106,118 @@ function vImpact() {
   <div class="qa"><button class="pri" data-act="scan">${camIcon} Νέα φωτογραφία τιμών</button><button data-act="go" data-v="proionta">Όλα τα προϊόντα</button></div>`;
 }
 
+/* ================= βοηθός: «πες μου τι άλλαξε» ================= */
+let ask = {status: 'idle', text: ''};
+const ASK_RULES = `Είσαι ο βοηθός μιας εφαρμογής κοστολόγησης εστιατορίου. Ο χρήστης γράφει στα ελληνικά τι άλλαξε ή τι θέλει να αλλάξει, κι εσύ το μετατρέπεις σε ενέργειες.
+Ενέργειες (kind): ingredient_price (νέα τιμή αγοράς υλικού: item = ΑΚΡΙΒΩΣ όνομα από τη λίστα ή νέο σύντομο ελληνικό, price = € ΧΩΡΙΣ ΦΠΑ ανά unit, supplier αν αναφέρεται), product_price (product = ΑΚΡΙΒΩΣ όνομα, price = € ΜΕ ΦΠΑ), recipe_qty (product, item, qty, unit για όλη τη συνταγή), recipe_remove (product, item), commission (value = % προμήθειας delivery), target (value = % στόχου food cost).
+Για σχετικές αλλαγές ("ανέβηκε 10%", "+0,50") υπολόγισε από την τρέχουσα τιμή. Τιμή με ΦΠΑ ή ανά κιβώτιο: μετάτρεψε σε ανά kg, l ή τεμάχιο χωρίς ΦΠΑ. "Όλες οι πίτες": μία ενέργεια για κάθε προϊόν που ταιριάζει. Αν κάτι είναι διφορούμενο, μην κάνεις ενέργεια και ρώτα στο message. Αν είναι ερώτηση, απάντησε στο message χωρίς ενέργειες. Πεδία που δεν χρειάζονται: "" ή 0, unit "kg". message: μία-δύο σύντομες προτάσεις στα ελληνικά.`;
+function askContext() {
+  const cfg = C();
+  const its = items().map(i => `- ${i.name}: ${i.last ? `${priceText(i.last)} (${i.last.sup})` : 'χωρίς τιμή'}`);
+  const ps = S.biz.products.map(p => { const c = pcost(p); return `- ${p.name}: τιμή ${eur(p.price)} με ΦΠΑ ${p.vat ?? cfg.vat}%, κόστος μερίδας ${eur(c.portion)}, food cost ${pct(c.food)}, ${cfg.platform || 'Glovo'} ${pct(c.gFood)}. Συνταγή: ${(p.lines || []).map(l => `${l.n} ${l.q} ${l.u}`).join(', ') || '—'}`; });
+  return `Business: ${cfg.name}. Προμήθεια ${cfg.platform || 'Glovo'}: ${cfg.comm}%. Στόχος food cost: ${cfg.target}%.\nΥλικά (τελευταία τιμή χωρίς ΦΠΑ):\n${its.join('\n')}\nΠροϊόντα:\n${ps.join('\n')}`;
+}
+async function askModel(text) {
+  if (Store.mode === 'sb') {
+    if (navigator.onLine === false) throw new Error('Χρειάζεται σύνδεση στο internet.');
+    const {data, error} = await Store.sb.functions.invoke('assistant', {body: {text, context: askContext(), today: today()}});
+    if (error) { let m = 'Δεν μπόρεσα να το καταλάβω.'; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch {} throw new Error(m); }
+    if (!data?.ok) throw new Error(data?.error || 'Δεν μπόρεσα να το καταλάβω.');
+    return data.result;
+  }
+  if (Store.mode === 'claude' && canAsk) {
+    const sample = await claude.use('sample');
+    return await sample.json(`${ASK_RULES}\nΑπάντησε ΜΟΝΟ με JSON: {"message":"","actions":[{"kind":"","item":"","product":"","price":0,"unit":"kg","qty":0,"supplier":"","value":0}]}\nΣήμερα: ${today()}.\n\nΤα δεδομένα μου:\n${askContext()}\n\nΤο μήνυμά μου: ${text}`);
+  }
+  throw new Error('Για να μου μιλάς χρειάζεται σύνδεση με λογαριασμό.');
+}
+function findProduct(name) {
+  const k = norm(name); if (!k) return null;
+  return S.biz.products.find(p => norm(p.name) === k) || (() => { const m = S.biz.products.filter(p => norm(p.name).includes(k) || k.includes(norm(p.name))); return m.length === 1 ? m[0] : null; })();
+}
+function applyActions(actions) {
+  const undo = {biz: JSON.stringify(S.biz), cfg: JSON.stringify(S.cfg)};
+  const before = Object.fromEntries(S.biz.products.map(p => [p.id, {price: p.price, c: pcost(p)}]));
+  const ing = (actions || []).filter(a => a.kind === 'ingredient_price' && num(a.price) > 0 && UNITS[a.unit] && String(a.item || '').trim());
+  const snap = snapOld(ing.map(a => String(a.item).trim()));
+  const done = [], skipped = []; let cfgChanged = false; let lastSup = '';
+  for (const a of actions || []) {
+    const item = String(a.item || '').trim();
+    if (a.kind === 'ingredient_price') {
+      if (!ing.includes(a)) { skipped.push(item || 'υλικό'); continue; }
+      const last = latestOf(item); const sup = String(a.supplier || '').trim() || (last && last.sup !== 'Εκτίμηση' ? last.sup : '—'); lastSup = sup;
+      const rec = {id: 'm' + uid(), ts: Date.now(), d: today(), item: last ? last.item : item, sup, u: a.unit, p: pc(a.price)};
+      S.biz.prices.push(rec); obsCache = null;
+      done.push(`${rec.item}: ${last ? priceText(last) + ' → ' : ''}${priceText({ppb: rec.p / UNITS[rec.u][1], base: UNITS[rec.u][0]})}`);
+    } else if (a.kind === 'product_price') {
+      const p = findProduct(a.product); if (!p || !(num(a.price) > 0)) { skipped.push(a.product || 'προϊόν'); continue; }
+      done.push(`${p.name}: τιμή ${eur(p.price)} → ${eur(Math.round(num(a.price) * 100))}`); p.price = Math.round(num(a.price) * 100);
+    } else if (a.kind === 'recipe_qty') {
+      const p = findProduct(a.product); if (!p || !item || !(num(a.qty) > 0) || !UNITS[a.unit]) { skipped.push(a.product || 'συνταγή'); continue; }
+      p.lines ||= []; const l = p.lines.find(x => norm(x.n) === norm(item));
+      if (l) { done.push(`${p.name}: ${l.n} ${nf1.format(num(l.q))} ${ULABEL[l.u]} → ${nf1.format(num(a.qty))} ${ULABEL[a.unit]}`); l.q = num(a.qty); l.u = a.unit; }
+      else { p.lines.push({n: item, q: num(a.qty), u: a.unit}); done.push(`${p.name}: προστέθηκε ${item} ${nf1.format(num(a.qty))} ${ULABEL[a.unit]}`); }
+    } else if (a.kind === 'recipe_remove') {
+      const p = findProduct(a.product); if (!p || !item) { skipped.push(a.product || 'συνταγή'); continue; }
+      const n0 = (p.lines || []).length; p.lines = (p.lines || []).filter(x => norm(x.n) !== norm(item)); if (p.lines.length < n0) done.push(`${p.name}: αφαιρέθηκε ${item}`); else skipped.push(item);
+    } else if (a.kind === 'commission' && num(a.value) >= 0 && num(a.value) < 100) { done.push(`Προμήθεια ${S.cfg.platform || 'Glovo'}: ${nf1.format(+S.cfg.comm || 0)}% → ${nf1.format(num(a.value))}%`); S.cfg.comm = num(a.value); cfgChanged = true; }
+    else if (a.kind === 'target' && num(a.value) > 0 && num(a.value) < 100) { done.push(`Στόχος food cost: ${nf1.format(+S.cfg.target || 30)}% → ${nf1.format(num(a.value))}%`); S.cfg.target = num(a.value); cfgChanged = true; }
+  }
+  obsCache = null;
+  if (ing.length) setLast(snap, lastSup || '—', today(), 'εντολή');
+  if (done.length) { persist('biz'); if (cfgChanged) persist('cfg'); }
+  const rows = S.biz.products.filter(p => before[p.id]).map(p => ({p, a: before[p.id].c, b: pcost(p), pa: before[p.id].price}))
+    .filter(x => x.pa !== x.p.price || Math.abs(x.b.portion - x.a.portion) > 0.05 || (cfgChanged && x.a.gFood !== x.b.gFood))
+    .sort((x, y) => ((y.b.food ?? 0) - (y.a.food ?? 0)) - ((x.b.food ?? 0) - (x.a.food ?? 0)));
+  return {done, skipped, rows, undo: done.length ? undo : null};
+}
+function askTable(rows) {
+  if (!rows.length) return '';
+  const plat = esc(C().platform || 'Glovo'); const show = rows.slice(0, 15);
+  const ar = (a, b, f, cls) => a === b || f(a) === f(b) ? `<span>${f(b)}</span>` : `${f(a)} → <b class="${cls ? cls(b) : ''}">${f(b)}</b>`;
+  return `<div class="scroll stack"><table class="tstack"><thead><tr><th class="l">Προϊόν</th><th>Τιμή</th><th>Κόστος μερίδας</th><th>Food cost</th><th>${plat}</th><th>Κέρδος/μερίδα</th></tr></thead><tbody>
+  ${show.map(({p, a, b, pa}) => `<tr><td class="l"><b>${esc(p.name)}</b></td><td>${ar(pa, p.price, eur)}</td><td>${ar(a.portion, b.portion, eur)}</td><td>${ar(a.food, b.food, pct, fcClass)}</td><td>${ar(a.gFood, b.gFood, pct, fcClass)}</td><td>${ar(a.profit, b.profit, eur)}</td></tr>`).join('')}
+  </tbody></table></div>${rows.length > 15 ? `<p class="mut sm">και άλλα ${rows.length - 15} προϊόντα</p>` : ''}`;
+}
+function askOut() {
+  if (ask.status === 'busy') return '<p class="mut stack">Το σκέφτομαι…</p>';
+  if (ask.status === 'error') return `<p class="stack down">${esc(ask.msg)}</p>`;
+  if (ask.status !== 'done') return '';
+  const r = ask.r;
+  return `<div class="stack"><p style="margin:0">${esc(ask.msg || '')}</p>
+    ${r.done.length ? `<ul class="list stack">${r.done.map(d => `<li><span class="n">${esc(d)}</span><span class="tag ok">έγινε</span></li>`).join('')}</ul>` : ''}
+    ${r.skipped.length ? `<p class="mut sm">Δεν βρήκα: ${r.skipped.map(esc).join(', ')}.</p>` : ''}
+    ${askTable(r.rows)}
+    ${r.undo ? `<div class="row stack"><button type="button" class="ghost fix" data-act="ask-undo">Αναίρεση</button>${S.biz.last && r.rows.length ? '<a class="btn ghost fix" href="#epidrasi">Πλήρης αναφορά</a>' : ''}</div>` : ''}</div>`;
+}
+async function askRun(text) {
+  ask = {status: 'busy', text}; const o = $('#ask-out'); if (o) o.innerHTML = askOut(); const b = $('#ask-b'); if (b) b.disabled = true;
+  try { const res = await askModel(text); const r = applyActions(res?.actions || []); ask = {status: 'done', text: '', msg: res?.message || '', r}; if (r.done.length) toast(`Έγιναν ${r.done.length} αλλαγές`); }
+  catch (e) { ask = {status: 'error', text, msg: e.message || 'Κάτι πήγε στραβά.'}; }
+  if (view === 'arxiki') { render(); const i = $('#ask-t'); if (i && ask.status === 'error') i.value = text; }
+}
+const micSvg = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"/></svg>', stopSvg = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2" fill="currentColor"/></svg>';
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+function askCard() {
+  const avail = Store.mode === 'sb' || (Store.mode === 'claude' && canAsk);
+  return `<form class="card" id="f-ask" style="margin-bottom:16px"><h2>Πες μου τι άλλαξε</h2>
+    ${avail ? `<div class="row"><div style="flex:3 1 240px"><label for="ask-t" class="sr">Τι άλλαξε</label><input id="ask-t" autocomplete="off" placeholder="π.χ. η φέτα πήγε 13,50 το κιλό · βάλε το Souvlaki 15 €" value="${esc(ask.status === 'error' ? ask.text : '')}"></div>${SR && !window.claude ? '<button type="button" class="fix" data-act="mic" id="mic-b" aria-label="Μίλα">' + micSvg + '</button>' : ''}<button class="pri fix" id="ask-b">Κάν' το</button></div>
+    <div id="ask-out">${askOut()}</div>`
+    : `<p class="mut">Γράψε ή πες «η φέτα πήγε 13,50» και αλλάζω μόνος μου τιμές, συνταγές και προϊόντα. Χρειάζεται σύνδεση με λογαριασμό.</p>${Store.sb ? '<button type="button" class="ghost" data-act="login">Σύνδεση</button>' : ''}`}
+  </form>`;
+}
+let recog = null;
+function micStart() {
+  if (!SR) return; if (recog) { recog.stop(); return; }
+  recog = new SR(); recog.lang = 'el-GR'; recog.interimResults = true; recog.maxAlternatives = 1;
+  const b = $('#mic-b'); if (b) { b.innerHTML = stopSvg; b.setAttribute('aria-label', 'Σταμάτα'); }
+  let final = '';
+  recog.onresult = e => { let t = ''; for (const r of e.results) { t += r[0].transcript; if (r.isFinal) final = t; } const i = $('#ask-t'); if (i) i.value = t; };
+  recog.onerror = e => { toast(e.error === 'not-allowed' ? 'Δώσε άδεια για το μικρόφωνο' : 'Δεν σε άκουσα καλά. Δοκίμασε ξανά.'); };
+  recog.onend = () => { recog = null; const b2 = $('#mic-b'); if (b2) { b2.innerHTML = micSvg; b2.setAttribute('aria-label', 'Μίλα'); } const t = ($('#ask-t')?.value || final).trim(); if (t) askRun(t); };
+  try { recog.start(); } catch { recog = null; }
+}
+
 /* ================= actions ================= */
 function saveIncome() {
   const d = entryDate; let first = true; const added = []; const h = num($('#i-h').value), c = Math.round(num($('#i-c').value));
@@ -1189,6 +1302,8 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act, v = b.dataset.v;
   const acts = {
     'scan': () => $('#scanfile').click(),
+    'mic': () => micStart(),
+    'ask-undo': () => { const u = ask.r?.undo; if (!u) return; S.biz = JSON.parse(u.biz); S.cfg = JSON.parse(u.cfg); obsCache = null; persist('biz'); persist('cfg'); ask = {status: 'idle', text: ''}; toast('Οι αλλαγές αναιρέθηκαν'); render(); },
     'imp-all': () => { impAll = true; render(); },
     'scan-kind': () => { readScan(); scan.kind = v; render(); },
     'scan-cancel': () => { scan = null; location.hash = 'arxiki'; },
@@ -1255,6 +1370,7 @@ document.addEventListener('submit', async e => {
   if (id === 'f-auth') return doAuth();
   if (id === 'f-new') { const name = $('#n-name').value.trim(); if (!name) return; nb.country = $('#n-country').value; nb.preset = $('#n-preset').value; const btn = e.target.querySelector('button.pri'); btn.disabled = true; const r = await createBusiness(name, {country: nb.country, preset: nb.preset, tpl: nb.tpl ? 'greek-food-lab' : null}).catch(err => { toast('Σφάλμα: ' + err.message); return null; }); btn.disabled = false; if (r) { location.hash = 'arxiki'; toast(`Το business «${name}» δημιουργήθηκε`); } return; }
   if (id === 'f-scan') return saveScan();
+  if (id === 'f-ask') { const t = $('#ask-t')?.value.trim(); if (t) askRun(t); return; }
   if (id === 'f-inc') saveIncome();
   else if (id === 'f-exp') saveExpense();
   else if (id === 'f-nl') { const t = $('#nl-t').value.trim(); if (t) nlRun(t); }
