@@ -138,6 +138,11 @@ td.l,th.l{text-align:left}
 .pl{display:grid;gap:8px;grid-template-columns:minmax(0,2.2fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,1.6fr) auto auto;align-items:end;padding:8px 0;border-bottom:1px solid var(--line)}
 .pl .cost{font-weight:600;font-variant-numeric:tabular-nums;padding-bottom:10px;white-space:nowrap;text-align:right}
 .pl .src{font-size:14px;color:var(--mut);padding-bottom:12px;line-height:1.3}
+.sline{display:grid;gap:8px;grid-template-columns:auto minmax(0,2.2fr) minmax(0,.8fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,.7fr);align-items:end;padding:10px 0;border-bottom:1px solid var(--line)}
+.sline .chg{grid-column:2/-1}.ck{display:flex;align-items:center;justify-content:center;min-height:44px;min-width:32px;margin:0}.ck input{width:22px;height:22px;min-height:0;accent-color:var(--pink)}
+@media(max-width:760px){.sline{grid-template-columns:repeat(3,minmax(0,1fr))}.sline>:nth-child(2),.sline .chg{grid-column:2/-1}}
+.qa button svg{flex:none}
+@media(prefers-reduced-motion:no-preference){.pulse{animation:pl 1.4s ease-in-out infinite alternate}@keyframes pl{from{opacity:.35}to{opacity:1}}}
 .own{display:flex;gap:6px}.own input{flex:1}.own select{flex:1}
 @media(max-width:760px){.pl{grid-template-columns:repeat(3,minmax(0,1fr))}.pl>:first-child{grid-column:1/-1}.pl .src,.pl .own{grid-column:1/-1}.pl .cost{text-align:left}}
 </style>
@@ -159,6 +164,7 @@ td.l,th.l{text-align:left}
 <div id="toast" role="status" aria-live="polite"><span id="tmsg"></span><button id="tbtn" hidden>Αναίρεση</button></div>
 <dialog id="dlg"><form method="dialog" id="dform"></form></dialog>
 <input type="file" id="file" accept=".json,.csv,text/csv,application/json" hidden>
+<input type="file" id="scanfile" accept="image/*,application/pdf" hidden>
 <datalist id="items-dl"></datalist><datalist id="sup-dl"></datalist><datalist id="pcat-dl"></datalist>
 <script src="vendor/supabase-2.119.2.js"></script>
 <script>
@@ -293,7 +299,7 @@ function applyData(data) {
   for (const [k, v] of Object.entries(data)) {
     if (v == null) continue;
     if (k === 'cfg') { S.cfg = v.cfg || null; S.rec = v.rec || []; S.goals = v.goals || {}; }
-    else if (k === 'biz') S.biz = {products: v.products || [], prices: v.prices || []};
+    else if (k === 'biz') S.biz = {products: v.products || [], prices: v.prices || [], last: v.last || null};
     else { const [t, p] = k.split(/-(.+)/); if (t === 'inc') S.inc[p] = v; else if (t === 'exp') S.exp[p] = v; else if (t === 'buy') S.buy[p] = v; }
   }
   if (S.cfg) S.cfg = {country: 'GR', vat: 13, platform: 'Glovo', comm: 30, target: 30, sources: ['Γενικά'], cats: ['Λοιπά'], ...S.cfg};
@@ -422,7 +428,9 @@ function obs() {
   const out = [];
   for (const i of allInv()) if (i.kind !== 'credit') for (const l of i.lines || []) if (UNITS[l.u]) out.push({item: l.item, sup: i.sup, d: i.d, u: l.u, p: l.p, ts: i.ts || 0, src: 'inv', ref: i.id});
   for (const p of S.biz.prices || []) if (UNITS[p.u]) out.push({item: p.item, sup: p.sup, d: p.d || '', u: p.u, p: p.p, ts: p.ts || 0, src: 'man', ref: p.id, note: p.note});
-  out.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : a.ts - b.ts);
+  // Οι εκτιμήσεις του προτύπου μετράνε πάντα ως οι παλιότερες τιμές, ώστε κάθε πραγματική τιμή να τις αντικαθιστά.
+  const sk = o => o.src === 'man' && o.sup === 'Εκτίμηση' ? '' : o.d;
+  out.sort((a, b) => sk(a) < sk(b) ? -1 : sk(a) > sk(b) ? 1 : a.ts - b.ts);
   out.forEach(o => { o.ppb = o.p / UNITS[o.u][1]; o.base = UNITS[o.u][0]; o.k = norm(o.item); });
   return obsCache = out;
 }
@@ -437,7 +445,12 @@ function lineCost(l) {
 }
 function pcost(p, override) {
   const cfg = C(); const vat = +(p.vat ?? cfg.vat) || 0;
-  const lines = (p.lines || []).map(l => { let c = lineCost(l); if (c && override && norm(l.n) === override.k) c = {...c, c: c.c * (1 + override.r)}; return {...l, cost: c}; });
+  const lines = (p.lines || []).map(l => {
+    let c = lineCost(l); const k = norm(l.n);
+    if (override?.ppb && override.ppb[k] && UNITS[l.u] && UNITS[l.u][0] === override.ppb[k].base && num(l.q)) c = {c: override.ppb[k].ppb * num(l.q) * UNITS[l.u][1], from: 'override'};
+    else if (c && override?.k && k === override.k) c = {...c, c: c.c * (1 + override.r)};
+    return {...l, cost: c};
+  });
   const total = sum(lines, l => l.cost ? l.cost.c : 0);
   const portion = total / (num(p.portions) || 1);
   const price = p.price || 0;
@@ -532,9 +545,9 @@ $('#tbtn').addEventListener('click', () => { if (undoFn) { undoFn(); undoFn = nu
 const uiGet = (k, d) => { try { return JSON.parse(localStorage.getItem(LS + 'ui-' + k)) ?? d; } catch { return d; } };
 const uiSet = (k, v) => { try { localStorage.setItem(LS + 'ui-' + k, JSON.stringify(v)); } catch {} };
 const TABS = [['arxiki', 'Αρχική'], ['proionta', 'Προϊόντα'], ['ylika', 'Υλικά & τιμές'], ['timologia', 'Τιμολόγια'], ['tameio', 'Ταμείο'], ['analysi', 'Ανάλυση'], ['rythmiseis', 'Ρυθμίσεις']];
-const HIDDEN = ['kiniseis', 'neo', 'login'];
+const HIDDEN = ['kiniseis', 'neo', 'login', 'sarosi', 'epidrasi'];
 let view = 'arxiki', month = curM(), entryDate = today(), sub = null, needLogin = false;
-function route() { const h = location.hash.slice(1); view = [...TABS.map(t => t[0]), ...HIDDEN].includes(h) ? h : 'arxiki'; if (view !== 'proionta') sub = null; render(); window.scrollTo(0, 0); }
+function route() { impAll = false; const h = location.hash.slice(1); view = [...TABS.map(t => t[0]), ...HIDDEN].includes(h) ? h : 'arxiki'; if (view !== 'proionta') sub = null; render(); window.scrollTo(0, 0); }
 window.addEventListener('hashchange', route);
 function renderBadge() {
   const off = navigator.onLine === false; const pend = Store.mode === 'sb' && Object.keys(Store.dirty()).length;
@@ -545,7 +558,7 @@ function renderBiz() {
   s.hidden = !show;
   if (show) s.innerHTML = B.list.map(b => `<option value="${esc(b.id)}"${b.id === B.cur ? ' selected' : ''}>${esc(b.name)}</option>`).join('') + '<option value="__new">＋ Νέο business…</option>';
 }
-function renderTabs() { $('#tabs').innerHTML = S.cfg && !needLogin ? TABS.map(([id, t]) => `<a href="#${id}"${id === view || (view === 'kiniseis' && id === 'tameio') ? ' aria-current="page"' : ''}>${t}</a>`).join('') : ''; renderBadge(); }
+function renderTabs() { $('#tabs').innerHTML = S.cfg && !needLogin ? TABS.map(([id, t]) => `<a href="#${id}"${id === view || (view === 'kiniseis' && id === 'tameio') || (['sarosi', 'epidrasi'].includes(view) && id === 'arxiki') ? ' aria-current="page"' : ''}>${t}</a>`).join('') : ''; renderBadge(); }
 function fillLists() {
   $('#items-dl').innerHTML = items().map(i => `<option value="${esc(i.name)}">`).join('');
   $('#sup-dl').innerHTML = [...new Set([...allInv().map(i => i.sup), ...(S.biz.prices || []).map(p => p.sup), ...allPay().map(p => p.sup)])].filter(s => s && s !== 'Εκτίμηση').map(s => `<option value="${esc(s)}">`).join('');
@@ -558,12 +571,13 @@ function render() {
   const lb = uiGet('backup', 0); let since = uiGet('since', 0); if (!since) { since = Date.now(); uiSet('since', since); }
   const remind = Store.mode === 'local' && S.biz.products.length && Date.now() - since > 5 * 864e5 && Date.now() - lb > 30 * 864e5 && Date.now() - uiGet('remind', 0) > 7 * 864e5;
   const banner = remind ? `<div class="banner">Τα δεδομένα σου είναι μόνο σε αυτή τη συσκευή.<span class="sp"></span><button data-act="export-json">Κράτα αντίγραφο</button><button data-act="remind-later">Αργότερα</button></div>` : '';
-  const f = {arxiki: vHome, proionta: vProducts, ylika: vItems, timologia: vBuy, tameio: vToday, analysi: vOverview, kiniseis: vEntries, rythmiseis: vSettings}[view] || vHome;
+  const f = {arxiki: vHome, proionta: vProducts, ylika: vItems, timologia: vBuy, tameio: vToday, analysi: vOverview, kiniseis: vEntries, rythmiseis: vSettings, sarosi: vScan, epidrasi: vImpact}[view] || vHome;
   v.innerHTML = banner + f();
   if (view === 'analysi') drawPace();
   if (view === 'proionta' && sub) calcPd();
   if (view === 'tameio') nlInit();
   if (view === 'ylika') npHint();
+  if (view === 'sarosi') updScan();
   fillLists();
 }
 
@@ -615,7 +629,8 @@ function vHome() {
   const headline = !P.length ? 'Ξεκίνα από τα προϊόντα σου' : fc == null ? 'Πρόσθεσε τιμές στα υλικά' : `Food cost ${pct(fc)}${gfc != null ? `, στο ${esc(cfg.platform || 'Glovo')} ${pct(gfc)}` : ''}`;
   return `<h1>${headline}</h1>
   <p class="mut">${P.length ? `Στόχος ${pct(t)} · ${att.length ? `<b class="down">${att.length} προϊόντα</b> είναι πάνω από τον στόχο` : 'όλα τα προϊόντα είναι μέσα στον στόχο'}` : 'Πρόσθεσε προϊόντα με τις συνταγές τους, ή φόρτωσε το μενού από τις Ρυθμίσεις.'}</p>
-  <div class="qa"><button class="pri" data-act="go" data-v="ylika" data-f="np-item">＋ Νέα τιμή υλικού</button><button data-act="go" data-v="timologia">＋ Τιμολόγιο</button><button data-act="newp">＋ Προϊόν</button></div>
+  <div class="qa"><button class="pri" data-act="scan">${camIcon} Φωτογραφία τιμών</button><button data-act="go" data-v="ylika" data-f="np-item">＋ Νέα τιμή</button><button data-act="go" data-v="timologia">＋ Τιμολόγιο</button><button data-act="newp">＋ Προϊόν</button></div>
+  ${S.biz.last ? `<a class="btn" href="#epidrasi" style="width:100%;justify-content:space-between;border-radius:14px;margin-bottom:16px;min-height:52px"><span>Τελευταία ενημέρωση τιμών: ${esc(S.biz.last.sup)} · ${dShort(S.biz.last.d)}</span><span>Δες τι άλλαξε στα προϊόντα ›</span></a>` : ''}
   <div class="grid">
     <div class="card"><h3>Food cost στο κατάστημα</h3><div class="big ${fcClass(fc)}">${pct(fc)}</div><div class="dl">Μέσος όρος ${P.length} προϊόντων με συνταγή</div></div>
     <div class="card"><h3>Food cost στο ${esc(cfg.platform || 'Glovo')}</h3><div class="big ${fcClass(gfc)}">${pct(gfc)}</div><div class="dl">Μετά την προμήθεια ${nf1.format(+cfg.comm || 0)}% και τις προσφορές</div></div>
@@ -774,15 +789,15 @@ function saveInvoice() {
   readInv(); const sup = invDraft.sup.trim(); if (!sup) { $('#v-sup').focus(); return; }
   let net, vat, lines = [];
   if (invDraft.mode === 'lines') {
-    lines = invDraft.lines.filter(l => l.item.trim() && num(l.q) > 0).map(l => ({item: l.item.trim(), q: num(l.q), u: l.u, p: cents(l.p), v: num(l.v)}));
+    lines = invDraft.lines.filter(l => l.item.trim() && num(l.q) > 0).map(l => ({item: l.item.trim(), q: num(l.q), u: l.u, p: pc(l.p), v: num(l.v)}));
     if (!lines.length) { toast('Πρόσθεσε τουλάχιστον ένα είδος με ποσότητα'); return; }
     net = sum(lines, l => Math.round(l.q * l.p)); vat = sum(lines, l => Math.round(l.q * l.p * l.v / 100));
   } else { net = cents(invDraft.net); vat = cents(invDraft.vat); if (net <= 0) { $('#v-net').focus(); return; } }
-  const before = changes(100000).length;
+  const snap = snapOld(lines.map(l => l.item));
   const inv = {id: uid(), ts: Date.now(), d: invDraft.d || today(), sup, no: invDraft.no.trim(), kind: invDraft.kind, net, vat, lines};
   buyYear(inv.d.slice(0, 4)).inv.push(inv); persist('buy-' + inv.d.slice(0, 4));
-  const ups = changes(100000).length - before; invDraft = null;
-  toast(`Τιμολόγιο ${eur(net + vat)} από ${sup}${ups ? ` · ${ups} τιμές άλλαξαν, δες την Αρχική` : ''}`); render();
+  const changed = inv.kind === 'invoice' && lines.length && setLast(snap, sup, inv.d, 'τιμολόγιο'); if (changed) persist('biz'); invDraft = null;
+  toast(`Τιμολόγιο ${eur(net + vat)} από ${sup}`); if (changed) location.hash = 'epidrasi'; else render();
 }
 
 /* ================= views: ταμείο / ανάλυση / κινήσεις ================= */
@@ -925,6 +940,171 @@ function vSettings() {
   <p class="mut sm stack">Το metrima δείχνει πώς πάει η δουλειά σου. Τα φορολογικά και τα λογιστικά μένουν στον λογιστή σου.</p>`;
 }
 
+/* ================= φωτογραφία τιμών & επίδραση ================= */
+const pc = v => Math.round(num(v) * 10000) / 100; // λεπτά με 2 δεκαδικά, για φθηνά είδη ανά τεμάχιο
+let scan = null, impAll = false;
+const canRead = () => Store.mode === 'sb' || (Store.mode === 'claude' && canAsk);
+const camIcon = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 4h6l1.5 2H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3.5L9 4zm3 4.5A4.5 4.5 0 1 0 12 17.5 4.5 4.5 0 0 0 12 8.5zm0 2A2.5 2.5 0 1 1 12 15.5 2.5 2.5 0 0 1 12 10.5z"/></svg>';
+async function prepFile(file) {
+  if (file.type === 'application/pdf') {
+    if (file.size > 6e6) throw new Error('Το PDF είναι πάνω από 6 MB.');
+    const buf = new Uint8Array(await file.arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    return {b64: btoa(s), type: 'application/pdf', blob: null};
+  }
+  let img = await createImageBitmap(file).catch(() => null);
+  if (!img) { img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('Δεν άνοιξε η εικόνα. Δοκίμασε JPG ή PNG.')); im.src = URL.createObjectURL(file); }); }
+  const w = img.width, h = img.height, k = Math.min(1, 2000 / Math.max(w, h));
+  const cv = document.createElement('canvas'); cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+  cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+  const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.85));
+  const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); });
+  return {b64, type: 'image/jpeg', blob};
+}
+const itemList = () => items().map(i => ({name: i.name, unit: i.last ? BASEU[i.last.base] : ''}));
+function claudeReadPrompt() {
+  return `Η εικόνα είναι έγγραφο προμηθευτή εστιατορίου (τιμολόγιο, δελτίο, απόδειξη ή τιμοκατάλογος), στα ελληνικά, ιταλικά ή αγγλικά. Βγάλε κάθε γραμμή προϊόντος με την τιμή της.
+Απάντησε ΜΟΝΟ με JSON: {"doc_type":"invoice|price_list|receipt|other","supplier":"","date":"YYYY-MM-DD ή \\"\\"","number":"","notes":"","lines":[{"name":"όπως είναι γραμμένο","item":"υλικό","qty":0,"unit":"kg|g|l|ml|pcs","unit_price":0,"vat":0}]}.
+- item: αν ταιριάζει με υλικό που ήδη έχω (λίστα παρακάτω, ακόμα κι αν είναι σε άλλη γλώσσα), ΑΚΡΙΒΩΣ εκείνο το όνομα, αλλιώς σύντομο ελληνικό όνομα.
+- unit_price: ανά μονάδα, ΧΩΡΙΣ ΦΠΑ, μετά τις εκπτώσεις. Προτίμησε kg/l. Συσκευασίες με γνωστό περιεχόμενο μετάτρεψέ τες σε τιμή ανά kg, l ή τεμάχιο.
+- qty: ποσότητα που αγοράστηκε (0 αν δεν φαίνεται). vat: % (συνήθεις: ${vats().join(', ')}). supplier: ο προμηθευτής, όχι ο πελάτης. Σήμερα: ${today()}.
+- Όχι μεταφορικά ή σύνολα. Μην επινοείς τιμές. notes: σύντομα, μόνο αν κάτι ήταν αβέβαιο.
+Υλικά που έχω: ${itemList().map(i => i.name + (i.unit ? ` (${i.unit})` : '')).join('; ') || 'κανένα'}`;
+}
+async function readDoc(prep) {
+  if (Store.mode === 'sb') {
+    if (navigator.onLine === false) throw new Error('Χρειάζεται σύνδεση στο internet για να διαβάσω τη φωτογραφία.');
+    const {data, error} = await Store.sb.functions.invoke('read-prices', {body: {data: prep.b64, media_type: prep.type, items: itemList(), vats: vats(), today: today()}});
+    if (error) { let m = 'Δεν μπόρεσα να διαβάσω τη φωτογραφία.'; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch {} throw new Error(m); }
+    if (!data?.ok) throw new Error(data?.error || 'Δεν μπόρεσα να διαβάσω τη φωτογραφία.');
+    return data.result;
+  }
+  if (Store.mode === 'claude') {
+    if (!prep.blob) throw new Error('Εδώ μέσα διαβάζω μόνο φωτογραφίες. Για PDF χρησιμοποίησε την εφαρμογή στο metrima-nickmicha.vercel.app.');
+    const sample = await claude.use('sample'); const lim = await sample.limits?.().catch(() => null);
+    if (lim && lim.images === false) throw new Error('Η ανάγνωση εικόνων δεν είναι διαθέσιμη εδώ.');
+    return await sample.json(claudeReadPrompt(), {images: [prep.blob]});
+  }
+  throw new Error('Για να διαβάζω φωτογραφίες χρειάζεται σύνδεση με λογαριασμό.');
+}
+const priceStr = x => String(Math.round(x * 10000) / 10000).replace('.', ',');
+async function startScan(file) {
+  if (!canRead()) { scan = {status: 'nologin'}; if (location.hash !== '#sarosi') location.hash = 'sarosi'; else render(); return; }
+  scan = {status: 'reading', name: file.name}; if (location.hash !== '#sarosi') location.hash = 'sarosi'; else render();
+  try {
+    const prep = await prepFile(file); scan.thumb = prep.blob ? URL.createObjectURL(prep.blob) : null; if (view === 'sarosi') render();
+    const r = await readDoc(prep);
+    const lines = (r?.lines || []).filter(l => num(l.unit_price) > 0).map(l => ({on: true, name: String(l.name || '').slice(0, 120), item: String(l.item || l.name || '').trim().slice(0, 80), q: num(l.qty) > 0 ? priceStr(num(l.qty)) : '', u: UNITS[l.unit] ? l.unit : 'kg', p: priceStr(num(l.unit_price)), v: num(l.vat) || vats()[0]}));
+    scan = {...scan, status: 'review', sup: String(r?.supplier || '').slice(0, 80), d: /^\d{4}-\d{2}-\d{2}$/.test(r?.date || '') && r.date <= today() ? r.date : today(), no: String(r?.number || '').slice(0, 40), notes: String(r?.notes || '').slice(0, 300), kind: r?.doc_type === 'invoice' && lines.some(l => num(l.q) > 0) ? 'invoice' : 'prices', lines};
+    if (!lines.length) scan = {...scan, status: 'error', msg: 'Δεν βρήκα τιμές σε αυτή τη φωτογραφία. Βγάλ\' την πιο κοντά και με καλό φως.'};
+  } catch (e) { scan = {...scan, status: 'error', msg: e.message || 'Κάτι πήγε στραβά.'}; }
+  if (view === 'sarosi') render();
+}
+function readScan() {
+  if (!$('#f-scan') || !scan?.lines) return;
+  scan.sup = $('#sc-sup').value; scan.d = $('#sc-d').value; scan.no = $('#sc-no').value;
+  scan.lines = $$('#sc-lines .sline').map((r, i) => { const o = {...scan.lines[i]}; $$('[data-f]', r).forEach(e => o[e.dataset.f] = e.type === 'checkbox' ? e.checked : e.value); return o; });
+}
+function scanMap() {
+  const m = {};
+  for (const l of scan.lines) if (l.on && l.item.trim() && pc(l.p) > 0 && UNITS[l.u]) m[norm(l.item)] = {ppb: pc(l.p) / UNITS[l.u][1], base: UNITS[l.u][0], item: l.item.trim()};
+  return m;
+}
+function impactRows(keys, beforeOv, afterOv) {
+  const ks = new Set(keys);
+  return S.biz.products.filter(p => (p.lines || []).some(l => ks.has(norm(l.n)))).map(p => ({p, a: pcost(p, beforeOv), b: pcost(p, afterOv)}))
+    .filter(x => x.a.priceNet && Math.abs(x.b.portion - x.a.portion) > 0.05)
+    .sort((x, y) => ((y.b.food ?? 0) - (y.a.food ?? 0)) - ((x.b.food ?? 0) - (x.a.food ?? 0)));
+}
+function impactBlock(rows, mode) {
+  if (!rows.length) return '<p class="mut">Οι νέες τιμές δεν αλλάζουν το κόστος κανενός προϊόντος σου.</p>';
+  const cfg = C(); const t = (+cfg.target || 30) / 100; const plat = esc(cfg.platform || 'Glovo');
+  const avg = sum(rows, r => r.a.portion ? (r.b.portion - r.a.portion) / r.a.portion : 0) / rows.length;
+  const over = rows.filter(r => (r.b.food ?? 0) > t && (r.a.food ?? 0) <= t).length;
+  const up10 = x => Math.ceil(x / 10) * 10;
+  const arrow = (a, b, f, cls) => `${f(a)} → <b class="${cls ? cls(b) : ''}">${f(b)}</b>`;
+  return `<h2>${rows.length === 1 ? 'Επηρεάζεται 1 προϊόν' : `Επηρεάζονται ${rows.length} προϊόντα`}</h2>
+  <p class="mut">Το κόστος μερίδας ${avg >= 0 ? 'ανεβαίνει' : 'πέφτει'} κατά μέσο όρο ${nf1.format(Math.abs(avg * 100))}%.${over ? ` <b class="down">${over} ${over === 1 ? 'περνά' : 'περνούν'} πάνω από τον στόχο ${pct(t)}.</b>` : ''} Οι προτεινόμενες τιμές είναι με ΦΠΑ.</p>
+  <div class="scroll"><table class="tstack"><thead><tr><th class="l">Προϊόν</th><th>Κόστος μερίδας</th><th>Food cost</th><th>${plat}</th><th>Κέρδος/μερίδα</th><th>Νέα τιμή</th></tr></thead><tbody>
+  ${rows.slice(0, impAll ? rows.length : 12).map(({p, a, b}) => { const v = 1 + b.vat / 100; const sf = a.food ? up10(b.portion / a.food * v) : null; const sp = a.profit != null ? up10((a.profit + b.portion) * v) : null;
+    const btn = x => x && mode === 'report' && x !== p.price ? ` <button class="ghost" style="min-height:34px;padding:4px 10px" data-act="setprice" data-id="${esc(p.id)}" data-v="${x}">Βάλ' την</button>` : '';
+    return `<tr><td class="l"><b>${esc(p.name)}</b> <span class="mut sm">${eur(p.price)}</span></td><td>${arrow(a.portion, b.portion, eur)}</td><td>${arrow(a.food, b.food, pct, fcClass)}</td><td>${arrow(a.gFood, b.gFood, pct, fcClass)}</td><td>${arrow(a.profit, b.profit, eur)}</td><td style="white-space:normal"><span class="mut sm">ίδιο food cost</span> <b>${eur(sf)}</b>${btn(sf)}<br><span class="mut sm">ίδιο κέρδος</span> <b>${eur(sp)}</b>${btn(sp)}</td></tr>`; }).join('')}
+  </tbody></table></div>${rows.length > 12 && !impAll ? `<button type="button" class="ghost stack" data-act="imp-all">Δες και τα υπόλοιπα ${rows.length - 12}</button>` : ''}`;
+}
+function updScan() {
+  if (!scan?.lines) return;
+  scan.lines.forEach((l, i) => {
+    const e = $(`[data-schg="${i}"]`); if (!e) return;
+    if (!l.on || !l.item.trim()) { e.textContent = l.on ? '' : 'Δεν θα αποθηκευτεί'; return; }
+    const last = latestOf(l.item); const n = usersOf(l.item).length; const p = pc(l.p);
+    const used = n ? ` · σε ${n} ${n === 1 ? 'προϊόν' : 'προϊόντα'}` : ' · δεν υπάρχει σε συνταγή';
+    if (!last) { e.textContent = 'Νέο υλικό' + used; return; }
+    if (!p || UNITS[l.u][0] !== last.base) { e.textContent = `Τελευταία τιμή ${priceText(last)} (${last.sup})${used}`; return; }
+    const newer = last.sup !== 'Εκτίμηση' && last.d > (scan.d || today()) ? ` · υπάρχει νεότερη τιμή (${dShort(last.d)}), οπότε το κόστος δεν αλλάζει` : '';
+    e.innerHTML = `${chgTag((p / UNITS[l.u][1] - last.ppb) / last.ppb)} από ${esc(priceText(last))} (${esc(last.sup)})${esc(used)}${esc(newer)}`;
+  });
+  const m = scanMap(); const out = $('#scan-imp'); if (out) out.innerHTML = impactBlock(impactRows(Object.keys(m), null, {ppb: m}), 'preview');
+}
+function vScan() {
+  if (!scan) return `<h1>Φωτογραφία τιμών</h1><p class="mut">Βγάλε φωτογραφία ένα τιμολόγιο, δελτίο ή τιμοκατάλογο προμηθευτή. Διαβάζω τις τιμές και σου δείχνω πώς αλλάζει το κόστος, το food cost και το κέρδος κάθε προϊόντος.</p><div class="qa"><button class="pri" data-act="scan">${camIcon} Φωτογραφία ή PDF</button></div>`;
+  if (scan.status === 'nologin') return `<h1>Χρειάζεται λογαριασμός</h1><p class="mut" style="max-width:60ch">Για να διαβάζω φωτογραφίες τιμών πρέπει να είσαι συνδεδεμένος. Τα δεδομένα σου μεταφέρονται αυτόματα όταν συνδεθείς.</p>${Store.sb ? '<button class="pri" data-act="login">Σύνδεση / νέος λογαριασμός</button>' : ''}`;
+  if (scan.status === 'reading') return `<h1>Διαβάζω τη φωτογραφία…</h1><p class="mut">Συνήθως παίρνει 10 με 40 δευτερόλεπτα. Μην κλείσεις την εφαρμογή.</p><div class="meter" style="max-width:420px;margin:16px 0"><i style="width:60%" class="pulse"></i></div>${scan.thumb ? `<img src="${scan.thumb}" alt="Η φωτογραφία που ανέβηκε" style="max-width:min(420px,100%);border-radius:12px;opacity:.85">` : ''}`;
+  if (scan.status === 'error') return `<h1>Δεν τα κατάφερα</h1><p>${esc(scan.msg)}</p><div class="qa"><button class="pri" data-act="scan">${camIcon} Δοκίμασε ξανά</button><button data-act="go" data-v="ylika">Πέρασε τις τιμές με το χέρι</button></div>`;
+  const n = scan.lines.length;
+  return `<h1>Βρήκα ${n} ${n === 1 ? 'τιμή' : 'τιμές'}</h1>
+  <p class="mut">Έλεγξε ότι κάθε γραμμή πήγε στο σωστό υλικό σου. Οι τιμές είναι χωρίς ΦΠΑ. Πριν αποθηκεύσεις, δες πιο κάτω πώς αλλάζουν τα προϊόντα σου.</p>
+  ${scan.notes ? `<div class="note">${esc(scan.notes)}</div>` : ''}
+  <form class="card stack" id="f-scan">
+    <div class="row"><div style="flex:2 1 200px"><label for="sc-sup">Προμηθευτής</label><input id="sc-sup" list="sup-dl" value="${esc(scan.sup)}"></div><div><label for="sc-d">Ημερομηνία</label><input type="date" id="sc-d" value="${esc(scan.d)}" max="${today()}"></div><div><label for="sc-no">Αριθμός</label><input id="sc-no" value="${esc(scan.no)}"></div></div>
+    <div class="chips" style="margin:12px 0"><button type="button" class="chip" data-act="scan-kind" data-v="invoice" aria-pressed="${scan.kind === 'invoice'}">Τιμολόγιο αγοράς (μετράει στα έξοδα και στα υπόλοιπα)</button><button type="button" class="chip" data-act="scan-kind" data-v="prices" aria-pressed="${scan.kind === 'prices'}">Μόνο νέες τιμές</button></div>
+    <div id="sc-lines">${scan.lines.map((l, i) => `<div class="sline" data-i="${i}">
+      <label class="ck" title="Να αποθηκευτεί"><input type="checkbox" data-f="on"${l.on ? ' checked' : ''} aria-label="Να αποθηκευτεί η γραμμή ${i + 1}"></label>
+      <div><label for="sc-i${i}">Υλικό <span class="mut sm">· «${esc(l.name)}»</span></label><input id="sc-i${i}" data-f="item" list="items-dl" value="${esc(l.item)}"></div>
+      <div><label for="sc-q${i}">Ποσότητα</label><input id="sc-q${i}" data-f="q" inputmode="decimal" value="${esc(l.q)}"></div>
+      <div><label for="sc-u${i}">Μονάδα</label><select id="sc-u${i}" data-f="u">${unitOpts(l.u)}</select></div>
+      <div><label for="sc-p${i}">Τιμή €</label><input id="sc-p${i}" data-f="p" inputmode="decimal" value="${esc(l.p)}"></div>
+      <div><label for="sc-v${i}">ΦΠΑ %</label><select id="sc-v${i}" data-f="v">${vatOpts(l.v)}</select></div>
+      <div class="chg" data-schg="${i}"></div></div>`).join('')}</div>
+    <div id="scan-imp" class="stack"></div>
+    <div class="row stack"><button class="pri fix">Αποθήκευση τιμών</button><button type="button" class="ghost fix" data-act="scan">Άλλη φωτογραφία</button><button type="button" class="ghost fix" data-act="scan-cancel">Άκυρο</button></div>
+  </form>`;
+}
+function snapOld(names) { const m = {}; for (const n of names) m[norm(n)] = {item: n.trim(), old: latestOf(n)}; return m; }
+function setLast(snap, sup, d, src) {
+  const changes_ = Object.values(snap).map(s => { const now = latestOf(s.item); return now ? {item: s.item, base: now.base, old: s.old && s.old.base === now.base ? s.old.ppb : null, nw: now.ppb} : null; }).filter(Boolean);
+  if (!changes_.length) return false;
+  S.biz.last = {ts: Date.now(), d, sup, src, changes: changes_};
+  return changes_.some(c => c.old != null && Math.abs(c.nw - c.old) > 1e-9);
+}
+function saveScan() {
+  readScan(); const sel = scan.lines.filter(l => l.on && l.item.trim() && pc(l.p) > 0 && UNITS[l.u]);
+  if (!sel.length) { toast('Διάλεξε τουλάχιστον μία γραμμή με υλικό και τιμή'); return; }
+  const sup = scan.sup.trim() || 'Προμηθευτής', d = scan.d || today();
+  const snap = snapOld(sel.map(l => l.item));
+  const invL = scan.kind === 'invoice' ? sel.filter(l => num(l.q) > 0) : [];
+  const priceL = sel.filter(l => !invL.includes(l));
+  if (invL.length) {
+    const lines = invL.map(l => ({item: l.item.trim(), q: num(l.q), u: l.u, p: pc(l.p), v: num(l.v)}));
+    const inv = {id: uid(), ts: Date.now(), d, sup, no: scan.no.trim(), kind: 'invoice', lines, net: sum(lines, l => Math.round(l.q * l.p)), vat: sum(lines, l => Math.round(l.q * l.p * l.v / 100)), src: 'photo'};
+    buyYear(d.slice(0, 4)).inv.push(inv); persist('buy-' + d.slice(0, 4));
+  }
+  priceL.forEach(l => S.biz.prices.push({id: 'm' + uid(), ts: Date.now(), d, item: l.item.trim(), sup, u: l.u, p: pc(l.p)}));
+  obsCache = null; setLast(snap, sup, d, 'φωτογραφία'); persist('biz');
+  toast(`Αποθηκεύτηκαν ${sel.length} τιμές από ${sup}`); scan = null; location.hash = 'epidrasi';
+}
+function vImpact() {
+  const L = S.biz.last;
+  if (!L) return `<h1>Επίδραση αλλαγών τιμών</h1><p class="empty">Όταν περάσεις νέες τιμές (φωτογραφία, τιμολόγιο ή «Νέα τιμή»), εδώ βλέπεις πώς άλλαξε κάθε προϊόν.</p><div class="qa"><button class="pri" data-act="scan">${camIcon} Φωτογραφία τιμών</button></div>`;
+  const oldMap = {}; L.changes.forEach(c => { if (c.old != null) oldMap[norm(c.item)] = {ppb: c.old, base: c.base}; });
+  const rows = impactRows(L.changes.map(c => norm(c.item)), {ppb: oldMap}, null);
+  const ups = L.changes.filter(c => c.old != null && c.nw > c.old + 1e-9).length, downs = L.changes.filter(c => c.old != null && c.nw < c.old - 1e-9).length, fresh = L.changes.filter(c => c.old == null).length;
+  return `<a class="btn ghost" href="#arxiki">‹ Αρχική</a>
+  <h1 class="stack">${[ups ? `${ups} ${ups === 1 ? 'αύξηση' : 'αυξήσεις'}` : '', downs ? `${downs} ${downs === 1 ? 'μείωση' : 'μειώσεις'}` : '', fresh ? `${fresh} ${fresh === 1 ? 'νέα τιμή' : 'νέες τιμές'}` : ''].filter(Boolean).join(', ') || 'Ίδιες τιμές'}</h1>
+  <p class="mut">${esc(L.sup)} · ${dShort(L.d)} · από ${esc(L.src)}</p>
+  <section class="card stack"><ul class="list">${L.changes.map(c => `<li><span class="n"><b>${esc(c.item)}</b> <span class="mut sm">${c.old != null ? `${priceText({ppb: c.old, base: c.base})} → ` : 'νέο · '}${priceText({ppb: c.nw, base: c.base})}</span></span>${c.old != null ? chgTag((c.nw - c.old) / c.old) : ''}</li>`).join('')}</ul></section>
+  <section class="card stack">${impactBlock(rows, 'report')}</section>
+  <div class="qa"><button class="pri" data-act="scan">${camIcon} Νέα φωτογραφία τιμών</button><button data-act="go" data-v="proionta">Όλα τα προϊόντα</button></div>`;
+}
+
 /* ================= actions ================= */
 function saveIncome() {
   const d = entryDate; let first = true; const added = []; const h = num($('#i-h').value), c = Math.round(num($('#i-c').value));
@@ -1008,6 +1188,11 @@ function parseMenu(text) {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act, v = b.dataset.v;
   const acts = {
+    'scan': () => $('#scanfile').click(),
+    'imp-all': () => { impAll = true; render(); },
+    'scan-kind': () => { readScan(); scan.kind = v; render(); },
+    'scan-cancel': () => { scan = null; location.hash = 'arxiki'; },
+    'setprice': () => { const p = S.biz.products.find(x => x.id === b.dataset.id); if (!p) return; const old = p.price; p.price = +v; persist('biz'); toast(`${p.name}: νέα τιμή ${eur(p.price)}`, () => { p.price = old; persist('biz'); }); render(); },
     'go': () => { location.hash = v; if (b.dataset.f) setTimeout(() => $('#' + b.dataset.f)?.focus(), 60); },
     'auth': () => { authMode = v; render(); },
     'guest': () => { uiSet('guest', true); needLogin = false; start(); },
@@ -1069,6 +1254,7 @@ document.addEventListener('submit', async e => {
   const id = e.target.id; if (id === 'dform') return; e.preventDefault();
   if (id === 'f-auth') return doAuth();
   if (id === 'f-new') { const name = $('#n-name').value.trim(); if (!name) return; nb.country = $('#n-country').value; nb.preset = $('#n-preset').value; const btn = e.target.querySelector('button.pri'); btn.disabled = true; const r = await createBusiness(name, {country: nb.country, preset: nb.preset, tpl: nb.tpl ? 'greek-food-lab' : null}).catch(err => { toast('Σφάλμα: ' + err.message); return null; }); btn.disabled = false; if (r) { location.hash = 'arxiki'; toast(`Το business «${name}» δημιουργήθηκε`); } return; }
+  if (id === 'f-scan') return saveScan();
   if (id === 'f-inc') saveIncome();
   else if (id === 'f-exp') saveExpense();
   else if (id === 'f-nl') { const t = $('#nl-t').value.trim(); if (t) nlRun(t); }
@@ -1080,9 +1266,9 @@ document.addEventListener('submit', async e => {
     persist('biz'); sub = null; pd = null; toast(`«${p.name}» αποθηκεύτηκε`); render();
   }
   else if (id === 'f-np') {
-    const item = $('#np-item').value.trim(), p = cents($('#np-p').value); if (!item || p <= 0) return;
-    const before = latestOf(item); const rec = {id: 'm' + uid(), ts: Date.now(), d: $('#np-d').value || today(), item, sup: $('#np-sup').value.trim() || '—', u: $('#np-u').value, p};
-    S.biz.prices.push(rec); persist('biz'); np = {item: '', sup: rec.sup === '—' ? '' : rec.sup, p: '', u: rec.u, d: ''};
+    const item = $('#np-item').value.trim(), p = pc($('#np-p').value); if (!item || p <= 0) return;
+    const before = latestOf(item); const snap = snapOld([item]); const rec = {id: 'm' + uid(), ts: Date.now(), d: $('#np-d').value || today(), item, sup: $('#np-sup').value.trim() || '—', u: $('#np-u').value, p};
+    S.biz.prices.push(rec); obsCache = null; setLast(snap, rec.sup, rec.d, 'νέα τιμή'); persist('biz'); np = {item: '', sup: rec.sup === '—' ? '' : rec.sup, p: '', u: rec.u, d: ''};
     const r = before && before.base === UNITS[rec.u][0] ? (p / UNITS[rec.u][1] - before.ppb) / before.ppb : null; const n = usersOf(item).length;
     toast(`${item}: ${priceText({ppb: p / UNITS[rec.u][1], base: UNITS[rec.u][0]})}${r != null ? ` (${r >= 0 ? '+' : '−'}${nf1.format(Math.abs(r * 100))}%)` : ''}${n ? ` · ${n} προϊόντα ενημερώθηκαν` : ''}`, () => { S.biz.prices = S.biz.prices.filter(x => x.id !== rec.id); persist('biz'); });
     render(); $('#np-item')?.focus();
@@ -1104,7 +1290,8 @@ document.addEventListener('submit', async e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.closest('#f-pd')) { readPd(); calcPd(); }
+  if (t.closest('#f-scan')) { readScan(); updScan(); }
+  else if (t.closest('#f-pd')) { readPd(); calcPd(); }
   else if (t.closest('#f-inv')) readInv();
   else if (t.closest('#f-np')) { np = {item: $('#np-item').value, sup: $('#np-sup').value, p: $('#np-p').value, u: $('#np-u').value, d: $('#np-d').value}; npHint(); }
   else if (t.id === 'wf-r') { wf.r = num(t.value); $('#wf-out').innerHTML = wfTable(); }
@@ -1112,6 +1299,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
+  if (t.closest('#f-scan')) { readScan(); updScan(); return; }
   if (t.id === 'bizsel') { if (t.value === '__new') { t.value = B.cur; location.hash = 'neo'; } else openBusiness(t.value); }
   else if (t.id === 'e-date' && t.value) { entryDate = t.value > today() ? today() : t.value; render(); }
   else if (t.id === 'wf-item') { wf.item = t.value; $('#wf-out').innerHTML = wfTable(); }
@@ -1120,6 +1308,7 @@ document.addEventListener('change', e => {
   else if (t.closest('#f-inv')) { if (t.dataset.f === 'item') { const r = t.closest('.line'); const l = latestOf(t.value); if (l && r) { const u = r.querySelector('[data-f=u]'); u.value = l.u; const p = r.querySelector('[data-f=p]'); if (!p.value) p.placeholder = nf2.format(l.p / 100); } } readInv(); }
   else if (t.closest('#f-pd')) { readPd(); if (t.dataset.f === 'n') render(); else calcPd(); }
 });
+$('#scanfile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) startScan(f); });
 $('#file').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; importText(await f.text()); e.target.value = ''; });
 
 /* ================= auth ================= */
