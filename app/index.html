@@ -29,6 +29,14 @@ header{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px s
 .logo,.brand{flex:none}#install{min-height:38px;padding:6px 14px;flex:none;background:var(--pink);border-color:var(--pink)}
 @media(max-width:480px){.top{gap:8px}.brand{font-size:18px}}
 @media(max-width:560px){.top .bname,#mode{display:none}.top select#bizsel{max-width:none;flex:1 1 auto}}
+a.brand{color:inherit;text-decoration:none;border-radius:12px}
+.bizgrid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));margin-top:18px}
+.bizcard{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;min-height:170px}
+.bizcard:hover{border-color:var(--sky)}.bizcard:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+.bizcard.cur{box-shadow:inset 0 0 0 2px var(--pink)}
+.bizcard .t{font-size:24px;font-weight:600;line-height:1.15}
+.bizcard .figs{display:flex;gap:18px;flex-wrap:wrap;margin-top:auto}.bizcard .figs b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.bizcard .figs span{font-size:13px;color:var(--mut)}
+.bizcard.add{align-items:center;justify-content:center;border-style:dashed;color:var(--mut);font-weight:600}
 .sp{flex:1}
 nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding-bottom:8px}
 nav::-webkit-scrollbar{display:none}
@@ -151,7 +159,7 @@ td.l,th.l{text-align:left}
 <body>
 <header>
   <div class="wrap top">
-    <div class="brand"><span class="logo" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 20 20"><circle cx="6" cy="6" r="2.6" fill="none" stroke="#fff" stroke-width="2"/><circle cx="14" cy="14" r="2.6" fill="none" stroke="#fff" stroke-width="2"/><rect x="9" y="2" width="2" height="16" rx="1" transform="rotate(45 10 10)" fill="#fff"/></svg></span><span class="bname">metrima</span></div>
+    <a class="brand" href="#epilogi" title="Τα business μου"><span class="logo" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 20 20"><circle cx="6" cy="6" r="2.6" fill="none" stroke="#fff" stroke-width="2"/><circle cx="14" cy="14" r="2.6" fill="none" stroke="#fff" stroke-width="2"/><rect x="9" y="2" width="2" height="16" rx="1" transform="rotate(45 10 10)" fill="#fff"/></svg></span><span class="bname">metrima</span></a>
     <select id="bizsel" aria-label="Business" hidden></select>
     <span class="badge" id="mode">Φόρτωση…</span>
     <span class="sp"></span>
@@ -545,7 +553,7 @@ $('#tbtn').addEventListener('click', () => { if (undoFn) { undoFn(); undoFn = nu
 const uiGet = (k, d) => { try { return JSON.parse(localStorage.getItem(LS + 'ui-' + k)) ?? d; } catch { return d; } };
 const uiSet = (k, v) => { try { localStorage.setItem(LS + 'ui-' + k, JSON.stringify(v)); } catch {} };
 const TABS = [['arxiki', 'Αρχική'], ['proionta', 'Προϊόντα'], ['ylika', 'Υλικά & τιμές'], ['timologia', 'Τιμολόγια'], ['tameio', 'Ταμείο'], ['analysi', 'Ανάλυση'], ['rythmiseis', 'Ρυθμίσεις']];
-const HIDDEN = ['kiniseis', 'neo', 'login', 'sarosi', 'epidrasi'];
+const HIDDEN = ['kiniseis', 'neo', 'login', 'sarosi', 'epidrasi', 'epilogi'];
 let view = 'arxiki', month = curM(), entryDate = today(), sub = null, needLogin = false;
 function route() { impAll = false; const h = location.hash.slice(1); view = [...TABS.map(t => t[0]), ...HIDDEN].includes(h) ? h : 'arxiki'; if (view !== 'proionta') sub = null; render(); window.scrollTo(0, 0); }
 window.addEventListener('hashchange', route);
@@ -554,19 +562,20 @@ function renderBadge() {
   $('#mode').textContent = demo ? 'Παράδειγμα' : Store.mode === 'sb' ? (off ? 'Χωρίς σύνδεση' : pend ? 'Συγχρονισμός…' : 'Συγχρονισμένο') : Store.mode === 'claude' ? 'Στον λογαριασμό Claude' : 'Σε αυτή τη συσκευή' + (off ? ' · χωρίς σύνδεση' : '');
 }
 function renderBiz() {
-  const s = $('#bizsel'); const show = !needLogin && B.list.length > 0;
+  const s = $('#bizsel'); const show = !needLogin && B.list.length > 0 && view !== 'epilogi';
   s.hidden = !show;
   if (show) s.innerHTML = B.list.map(b => `<option value="${esc(b.id)}"${b.id === B.cur ? ' selected' : ''}>${esc(b.name)}</option>`).join('') + '<option value="__new">＋ Νέο business…</option>';
 }
-function renderTabs() { $('#tabs').innerHTML = S.cfg && !needLogin ? TABS.map(([id, t]) => `<a href="#${id}"${id === view || (view === 'kiniseis' && id === 'tameio') || (['sarosi', 'epidrasi'].includes(view) && id === 'arxiki') ? ' aria-current="page"' : ''}>${t}</a>`).join('') : ''; renderBadge(); }
+function renderTabs() { $('#tabs').innerHTML = S.cfg && !needLogin && view !== 'epilogi' ? TABS.map(([id, t]) => `<a href="#${id}"${id === view || (view === 'kiniseis' && id === 'tameio') || (['sarosi', 'epidrasi'].includes(view) && id === 'arxiki') ? ' aria-current="page"' : ''}>${t}</a>`).join('') : ''; renderBadge(); }
 function fillLists() {
   $('#items-dl').innerHTML = items().map(i => `<option value="${esc(i.name)}">`).join('');
   $('#sup-dl').innerHTML = [...new Set([...allInv().map(i => i.sup), ...(S.biz.prices || []).map(p => p.sup), ...allPay().map(p => p.sup)])].filter(s => s && s !== 'Εκτίμηση').map(s => `<option value="${esc(s)}">`).join('');
   $('#pcat-dl').innerHTML = [...new Set(S.biz.products.map(p => p.cat).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('');
 }
 function render() {
-  renderTabs(); const v = $('#view');
+  renderTabs(); renderBiz(); const v = $('#view');
   if (needLogin || view === 'login') { v.innerHTML = vLogin(); return; }
+  if (view === 'epilogi' && B.list.length) { v.innerHTML = vPick(); return; }
   if (!B.list.length || view === 'neo' || !S.cfg) { v.innerHTML = vNew(); return; }
   const lb = uiGet('backup', 0); let since = uiGet('since', 0); if (!since) { since = Date.now(); uiSet('since', since); }
   const remind = Store.mode === 'local' && S.biz.products.length && Date.now() - since > 5 * 864e5 && Date.now() - lb > 30 * 864e5 && Date.now() - uiGet('remind', 0) > 7 * 864e5;
@@ -597,20 +606,42 @@ function vLogin() {
   </div>
   <p class="mut sm" style="margin-top:22px"><button class="ghost" data-act="guest">Συνέχεια χωρίς λογαριασμό</button><br>Τα δεδομένα θα μένουν μόνο σε αυτή τη συσκευή. Μπορείς να συνδεθείς αργότερα από τις Ρυθμίσεις και θα μεταφερθούν.</p></div>`;
 }
-let nb = {preset: 'estiatorio', country: 'IT', tpl: true};
+let nb = {preset: 'estiatorio', country: 'GR', tpl: false};
+function bizStats(bid) {
+  let docs = Store.localDocs(bid);
+  if (Store.mode === 'claude' && Store.cloudDocs) { const mine = Object.entries(Store.cloudDocs).filter(([k]) => k.startsWith(pre(bid)) && DOCK.test(k.slice(pre(bid).length))); if (mine.length) docs = Object.fromEntries(mine.map(([k, v]) => [k.slice(pre(bid).length), v])); }
+  if (!Object.keys(docs).length) return null;
+  const keep = {cfg: S.cfg, rec: S.rec, goals: S.goals, inc: S.inc, exp: S.exp, biz: S.biz, buy: S.buy}, oc = obsCache;
+  try {
+    applyData(docs); if (!S.cfg) return null;
+    const t = (+S.cfg.target || 30) / 100; const P = S.biz.products.map(p => pcost(p)).filter(c => !c.empty && c.priceNet);
+    const avg = f => { const v = P.map(c => c[f]).filter(x => x != null && isFinite(x)); return v.length ? sum(v) / v.length : null; };
+    return {n: S.biz.products.length, fc: avg('food'), gfc: avg('gFood'), over: P.filter(c => (c.food ?? 0) > t || (c.gFood ?? 0) > t).length, plat: S.cfg.platform || 'Glovo', country: S.cfg.country, last: S.biz.last, rev: mSum(curM()).revenue};
+  } catch { return null; } finally { Object.assign(S, keep); obsCache = oc; }
+}
+function vPick() {
+  return `<h1>Τα business μου</h1><p class="mut">Διάλεξε σε ποιο θα δουλέψεις. Γυρνάς εδώ όποτε θέλεις πατώντας το λογότυπο πάνω αριστερά.</p>
+  <div class="bizgrid">${B.list.map(b => { const st = bizStats(b.id);
+    return `<button class="bizcard${b.id === B.cur ? ' cur' : ''}" data-act="pick" data-v="${esc(b.id)}"><span class="t">${esc(b.name)}</span>
+      <span class="mut sm">${st ? `${COUNTRY[st.country]?.t || ''} · ${st.n} ${st.n === 1 ? 'προϊόν' : 'προϊόντα'}${b.id === B.cur ? ' · ανοιχτό' : ''}` : 'Πάτα για άνοιγμα'}</span>
+      ${st && st.fc != null ? `<span class="figs"><span><b class="${fcClass(st.fc)}">${pct(st.fc)}</b><span>food cost</span></span><span><b class="${fcClass(st.gfc)}">${pct(st.gfc)}</b><span>στο ${esc(st.plat)}</span></span><span><b class="${st.over ? 'fc-bad' : ''}">${st.over}</b><span>πάνω από στόχο</span></span>${st.rev ? `<span><b>${eur0(st.rev)}</b><span>έσοδα μήνα</span></span>` : ''}</span>` : ''}
+      ${st?.last ? `<span class="mut sm">Τελευταία ενημέρωση τιμών: ${esc(st.last.sup)} · ${dShort(st.last.d)}</span>` : ''}</button>`; }).join('')}
+    <button class="bizcard add" data-act="go" data-v="neo">＋ Νέο business</button></div>
+  ${Store.mode === 'sb' ? `<p class="mut sm stack">Συνδεδεμένος ως ${esc(Store.user?.email || '')}</p>` : ''}`;
+}
 function vNew() {
   const first = !B.list.length;
   return `<h1>${first ? 'Φτιάξε το πρώτο σου business' : 'Νέο business'}</h1>
   <p class="mut" style="max-width:62ch">Κάθε business έχει τα δικά του προϊόντα, υλικά, τιμολόγια και ταμείο. Αλλάζεις business από το μενού πάνω αριστερά.</p>
   <form class="card stack" id="f-new" style="max-width:720px">
-    <label for="n-name">Όνομα</label><input id="n-name" required placeholder="π.χ. Greek Food Lab" value="${nb.tpl ? 'Greek Food Lab' : ''}">
+    <label for="n-name">Όνομα</label><input id="n-name" required placeholder="π.χ. Καφέ Πλατεία" value="${nb.tpl ? 'Greek Food Lab' : ''}">
     <div class="row" style="margin-top:12px"><div><label for="n-country">Χώρα (για τους συντελεστές ΦΠΑ)</label><select id="n-country">${Object.entries(COUNTRY).map(([k, c]) => `<option value="${k}"${k === nb.country ? ' selected' : ''}>${c.t}</option>`).join('')}</select></div>
     <div><label for="n-preset">Είδος</label><select id="n-preset">${Object.entries(PRESETS).map(([k, p]) => `<option value="${k}"${k === nb.preset ? ' selected' : ''}>${p.t}</option>`).join('')}</select></div></div>
     <div class="choice" style="margin-top:14px">
-      <button type="button" data-act="nb-tpl" data-v="1" aria-pressed="${nb.tpl}"><b>Με το μενού του Greek Food Lab</b><span class="mut sm">48 προϊόντα με τις τιμές του Glovo (Τορίνο), έτοιμες συνταγές και εκτιμώμενες τιμές υλικών για να ξεκινήσεις. Τις αλλάζεις με τα πραγματικά σου τιμολόγια.</span></button>
       <button type="button" data-act="nb-tpl" data-v="0" aria-pressed="${!nb.tpl}"><b>Κενό</b><span class="mut sm">Ξεκινάς από το μηδέν. Μπορείς να εισάγεις μενού αργότερα από τις Ρυθμίσεις.</span></button>
+      <button type="button" data-act="nb-tpl" data-v="1" aria-pressed="${nb.tpl}"><b>Με έτοιμο μενού: Greek Food Lab</b><span class="mut sm">48 προϊόντα με τις τιμές του Glovo (Τορίνο), έτοιμες συνταγές και εκτιμώμενες τιμές υλικών για να ξεκινήσεις. Τις αλλάζεις με τα πραγματικά σου τιμολόγια.</span></button>
     </div>
-    <div class="row" style="margin-top:16px"><button class="pri fix">Δημιουργία</button>${first ? '' : '<button type="button" class="ghost fix" data-act="go" data-v="arxiki">Άκυρο</button>'}</div>
+    <div class="row" style="margin-top:16px"><button class="pri fix">Δημιουργία</button>${first ? '' : '<button type="button" class="ghost fix" data-act="go" data-v="epilogi">Άκυρο</button>'}</div>
   </form>
   ${first && Store.mode !== 'sb' && Store.sb ? '<p class="mut sm stack"><button class="ghost" data-act="login">Σύνδεση με λογαριασμό</button> για να βλέπεις τα δεδομένα σου από κάθε συσκευή.</p>' : ''}`;
 }
@@ -1315,6 +1346,7 @@ document.addEventListener('click', e => {
     'logout': () => confirmDlg('Αποσύνδεση;', Object.keys(Store.dirty()).length ? 'Υπάρχουν αλλαγές που δεν έχουν σταλεί ακόμα. Συνδέσου στο internet πριν αποσυνδεθείς.' : 'Τα δεδομένα μένουν στον λογαριασμό σου.', '', async () => { await Store.sb.auth.signOut().catch(() => {}); uiSet('guest', false); location.hash = ''; location.reload(); }),
     'nb-tpl': () => { nb.tpl = v === '1'; const n = $('#n-name'); if (n && (!n.value || n.value === 'Greek Food Lab')) n.value = nb.tpl ? 'Greek Food Lab' : ''; $$('[data-act=nb-tpl]').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === v)); if (nb.tpl) { $('#n-country').value = 'IT'; $('#n-preset').value = 'estiatorio'; } },
     'biz-open': () => openBusiness(v),
+    'pick': () => { try { sessionStorage.setItem('metrima-picked', '1'); } catch {} location.hash = 'arxiki'; if (v !== B.cur) openBusiness(v); },
     'biz-del': () => confirmDlg(`Διαγραφή «${C().name}»;`, 'Σβήνονται όλα τα προϊόντα, οι τιμές, τα τιμολόγια και το ταμείο αυτού του business. Κράτα πρώτα αντίγραφο αν θες.', 'ΔΙΑΓΡΑΦΗ', async () => {
       const id = B.cur;
       if (Store.mode === 'sb') { const {error} = await Store.sb.from('businesses').delete().eq('id', id); if (error) { toast('Δεν διαγράφηκε: ' + error.message); return; } ls.keys().filter(k => k.startsWith(`sb:${id}:`)).forEach(k => ls.del(k)); const d = Store.dirty(); delete d[id]; Store.setDirty(d); }
@@ -1450,6 +1482,8 @@ function newPasswordDlg() {
 /* ================= boot ================= */
 async function start() {
   await loadBusinesses();
+  let picked = false; try { picked = !!sessionStorage.getItem('metrima-picked'); } catch {}
+  if (B.list.length > 1 && !picked && location.hash !== '#epilogi') location.hash = 'epilogi';
   if (B.cur) await openBusiness(B.cur); else { applyData({}); renderBiz(); location.hash = 'neo'; render(); }
 }
 async function boot() {
