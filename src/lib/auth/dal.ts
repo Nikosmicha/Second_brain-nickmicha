@@ -4,7 +4,8 @@ import { z } from "zod";
 import { createUserClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { adminEmails } from "@/lib/env";
-import { forbidden, notFound, unauthorized } from "@/lib/api/errors";
+import { forbidden, HttpError, notFound, unauthorized } from "@/lib/api/errors";
+import { supabaseConfigured } from "@/lib/config";
 
 export type Role = "owner" | "editor" | "viewer";
 const RANK: Record<Role, number> = { owner: 3, editor: 2, viewer: 1 };
@@ -17,6 +18,7 @@ export interface SessionUser {
 
 /** The signed-in user, verified against the auth server's signing keys (not just the cookie). */
 export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
+  if (!supabaseConfigured) throw new HttpError(503, "Η εφαρμογή δεν έχει συνδεθεί ακόμα με βάση δεδομένων.", "not_configured");
   const supabase = await createUserClient();
   const { data, error } = await supabase.auth.getClaims();
   if (error || !data?.claims?.sub) return null;

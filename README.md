@@ -68,8 +68,13 @@ npm run test:e2e              # Playwright σε 390×844 (θέλει `npm run bu
 | `CRON_SECRET` | `openssl rand -hex 16` |
 | `MYDATA_ENV` | `production` |
 
-3. Deploy. Πάρε το `https://<project>.vercel.app` και πρόσθεσέ το στα Site και Redirect URLs του Supabase (βήμα 1.3).
+3. Deploy. Αν ο λογαριασμός Vercel δεν είναι συνδεδεμένος με το GitHub, γίνεται και χωρίς σύνδεση, αφού το repository είναι δημόσιο: ορίζεις στο project ως Install Command
+   `curl -fsSL https://codeload.github.com/<owner>/<repo>/tar.gz/<commit> | tar xz --strip-components=1 && npm ci`
+   και ανεβάζεις μόνο `package.json` και `vercel.json`. Η Vercel κατεβάζει τον κώδικα του συγκεκριμένου commit την ώρα του build.
+   Πάρε το `https://<project>.vercel.app` και πρόσθεσέ το στα Site και Redirect URLs του Supabase (βήμα 1.3).
 4. Το `vercel.json` τρέχει κάθε μέρα το `/api/cron/daily`. Συγχρονίζει το myDATA όλων των επιχειρήσεων και κρατά ενεργό το δωρεάν project του Supabase, που αλλιώς παγώνει μετά από 7 ημέρες αδράνειας.
+
+Χωρίς τις μεταβλητές του Supabase το app δεν σπάει. Οι δημόσιες σελίδες ανοίγουν και η σύνδεση γράφει ότι οι λογαριασμοί ενεργοποιούνται σύντομα.
 
 ### 3. Backups (προαιρετικό, συνιστάται)
 Το δωρεάν πακέτο του Supabase δεν κρατά backups. Πρόσθεσε στο GitHub repository τα secrets `SUPABASE_DB_URL` (Session pooler connection string) και `BACKUP_PASSPHRASE`. Το workflow `Nightly database backup` κρατά κρυπτογραφημένο αντίγραφο κάθε βράδυ, για 14 ημέρες.

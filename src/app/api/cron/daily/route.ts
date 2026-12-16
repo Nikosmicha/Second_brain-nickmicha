@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { syncMyData } from "@/lib/mydata/sync";
 import { serverEnv } from "@/lib/env";
+import { supabaseConfigured } from "@/lib/config";
 
 export const maxDuration = 300;
 
@@ -10,6 +11,7 @@ export const maxDuration = 300;
  * that has myDATA connected. Protected by CRON_SECRET.
  */
 export async function GET(req: Request) {
+  if (!supabaseConfigured) return NextResponse.json({ ok: true, skipped: "database not configured" });
   const secret = serverEnv().CRON_SECRET;
   if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });

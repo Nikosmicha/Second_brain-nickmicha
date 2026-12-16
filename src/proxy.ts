@@ -1,11 +1,27 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { supabaseConfigured } from "@/lib/config";
+
+const PROTECTED = ["/app", "/admin", "/invite"];
+/** Redirect to /login on the host the browser used (not the server's internal hostname). */
+function toLogin(request: NextRequest) {
+  const url = request.nextUrl.clone();
+  url.pathname = "/login";
+  url.search = "";
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  if (host) url.host = host;
+  return NextResponse.redirect(url);
+}
 
 /**
  * Refreshes the Supabase session cookie on every page request and sends signed-out visitors of
  * /app and /admin to the login page. Authorisation itself happens in the route handlers.
  */
 export async function proxy(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+  const isProtected = PROTECTED.some((p) => path === p || path.startsWith(`${p}/`));
+  // Before the database is connected, public pages still work and the app sends people to /login.
+  if (!supabaseConfigured) return isProtected ? toLogin(request) : NextResponse.next();
   let response = NextResponse.next({ request });
   const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     cookies: {
@@ -21,13 +37,7 @@ export async function proxy(request: NextRequest) {
     },
   });
   const { data } = await supabase.auth.getClaims();
-  const path = request.nextUrl.pathname;
-  if (!data?.claims && (path.startsWith("/app") || path.startsWith("/admin") || path.startsWith("/invite"))) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/login";
-    url.search = "";
-    return NextResponse.redirect(url);
-  }
+  if (!data?.claims && isProtected) return toLogin(request);
   return response;
 }
 

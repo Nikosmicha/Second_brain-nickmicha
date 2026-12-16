@@ -3,6 +3,7 @@ import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { createBrowserSupabase } from "@/lib/supabase/browser";
 import { APP_NAME } from "@/lib/brand";
+import { supabaseConfigured } from "@/lib/config";
 import { Button, Field, Input, Notice } from "@/components/ui";
 
 export default function LoginPage() {
@@ -44,7 +45,11 @@ function Login() {
       <h1 className="mt-6 text-3xl font-bold">Σύνδεση</h1>
       <p className="mt-2 text-ink-soft">Θα σου στείλουμε σύνδεσμο στο email. Δεν χρειάζεται κωδικός.</p>
 
-      {state === "sent" ? (
+      {!supabaseConfigured ? (
+        <div className="mt-6">
+          <Notice tone="warn">Οι λογαριασμοί ενεργοποιούνται σύντομα. Ξαναδοκίμασε σε λίγο.</Notice>
+        </div>
+      ) : state === "sent" ? (
         <div className="mt-6">
           <Notice tone="ok">
             Στείλαμε σύνδεσμο στο <strong>{email}</strong>. Άνοιξέ τον από αυτή τη συσκευή για να μπεις.
@@ -66,7 +71,7 @@ function Login() {
       <div className="my-6 flex items-center gap-3 text-xs text-ink-faint" aria-hidden>
         <span className="h-px flex-1 bg-line" />ή<span className="h-px flex-1 bg-line" />
       </div>
-      <Button variant="secondary" size="lg" onClick={google}>
+      <Button variant="secondary" size="lg" onClick={google} disabled={!supabaseConfigured}>
         Σύνδεση με Google
       </Button>
       {error ? <div className="mt-4"><Notice tone="error">{error}</Notice></div> : null}
