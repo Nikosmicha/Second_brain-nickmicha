@@ -91,34 +91,30 @@ export default function TaxesPage() {
         {data.vat.exempt ? (
           <p className="mt-2 text-sm text-ink-soft">Η επιχείρηση είναι σε απαλλαγή ΦΠΑ: δεν χρεώνει και δεν εκπίπτει ΦΠΑ. Ο ΦΠΑ των αγορών μετράει ως κόστος.</p>
         ) : (
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs text-ink-faint">
-                <tr>
-                  <th className="pb-2 font-medium">Περίοδος</th>
-                  <th className="pb-2 text-right font-medium">Εκροές</th>
-                  <th className="pb-2 text-right font-medium">Εισροές</th>
-                  <th className="pb-2 text-right font-medium">Οφειλή</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {[...data.vat.periods].reverse().map((p) => (
-                  <tr key={p.key} className={clsx(p.dueDate >= data.asOf && "font-semibold")}>
-                    <td className="py-2">
-                      {p.label}
-                      <span className="block text-xs font-normal text-ink-faint">
-                        έως {date(p.dueDate)}
-                        {p.paidCents > 0 ? ", πληρώθηκε" : ""}
+          <div className="mt-2">
+            <ul className="divide-y divide-line">
+              {[...data.vat.periods]
+                .filter((p) => p.dueDate >= data.asOf || p.outputVatCents !== 0 || p.inputVatCents !== 0)
+                .reverse()
+                .map((p) => {
+                  const open = p.dueDate >= data.asOf;
+                  return (
+                    <li key={p.key} className="py-2.5">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className={clsx("font-medium", open && "font-semibold")}>{p.label}</span>
+                        <Money cents={p.owedCents} className={clsx("font-semibold", open && "text-[#7a5410]")} />
+                      </div>
+                      <p className="mt-0.5 text-xs text-ink-faint">
+                        Εκροές {eur(p.outputVatCents)}, εισροές {eur(p.inputVatCents)}
                         {p.carriedInCents > 0 ? `, πιστωτικό ${eur(p.carriedInCents)}` : ""}
-                      </span>
-                    </td>
-                    <td className="num py-2 text-right">{eur(p.outputVatCents)}</td>
-                    <td className="num py-2 text-right">{eur(p.inputVatCents)}</td>
-                    <td className="num py-2 text-right">{eur(p.owedCents)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      </p>
+                      <p className="text-xs text-ink-faint">
+                        {open ? `Προθεσμία ${date(p.dueDate)}` : p.paidCents > 0 ? `Πληρώθηκε ${eur(p.paidCents)}` : `Έληξε ${date(p.dueDate)}`}
+                      </p>
+                    </li>
+                  );
+                })}
+            </ul>
             {data.vat.creditCents > 0 ? <p className="mt-2 text-sm text-olive-deep">Πιστωτικό υπόλοιπο για την επόμενη περίοδο: {eur(data.vat.creditCents)}</p> : null}
             <p className="mt-2 text-xs text-ink-faint">Περίοδοι με προθεσμία που πέρασε θεωρούνται εξοφλημένες· σημείωσε την πληρωμή από την ουρά ελέγχου της τράπεζας.</p>
           </div>

@@ -69,7 +69,9 @@ export default function AssistantPage() {
     onSuccess: () => client.setQueryData(qk.assistant(businessId), []),
   });
   const messages = [...(history ?? []), ...pending];
-  useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [messages.length]);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length]);
 
   const submit = (text: string) => {
     const t = text.trim();

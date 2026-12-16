@@ -10,7 +10,10 @@ export default function AppHome() {
   const { data, error } = useBusinesses();
   useEffect(() => {
     if (!data) return;
-    if (data.length === 0) return router.replace("/app/new?first=1");
+    if (data.length === 0) {
+      router.replace("/app/new?first=1");
+      return;
+    }
     const last = lastBusiness.get();
     const target = data.find((b) => b.id === last) ?? data[0];
     router.replace(`/app/b/${target.id}`);

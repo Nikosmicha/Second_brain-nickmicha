@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Commissioner } from "next/font/google";
 import "./globals.css";
 import { APP_NAME } from "@/lib/brand";
+import { ServiceWorkerRegister } from "@/components/sw-register";
 
 const commissioner = Commissioner({
   subsets: ["greek", "latin"],
@@ -10,7 +11,7 @@ const commissioner = Commissioner({
 });
 
 export const metadata: Metadata = {
-  title: { default: `${APP_NAME} · Το οικονομικό σου ταμπλό`, template: `%s · ${APP_NAME}` },
+  title: { default: `${APP_NAME}: το οικονομικό ταμπλό της επιχείρησής σου`, template: `%s | ${APP_NAME}` },
   description: "Κέρδος, ΦΠΑ, φόροι και ταμείο της επιχείρησής σου, ζωντανά, στο κινητό.",
   applicationName: APP_NAME,
   appleWebApp: { capable: true, title: APP_NAME, statusBarStyle: "default" },
@@ -28,7 +29,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="el" className={commissioner.variable}>
-      <body className="min-h-dvh antialiased">{children}</body>
+      <body className="min-h-dvh antialiased">
+        {children}
+        <ServiceWorkerRegister />
+      </body>
     </html>
   );
 }
