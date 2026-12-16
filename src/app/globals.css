@@ -1,26 +1,64 @@
 @import "tailwindcss";
 
+@theme {
+  --color-paper: #f3f6f2;
+  --color-sheet: #ffffff;
+  --color-ink: #17251f;
+  --color-ink-soft: #4b5d55;
+  --color-ink-faint: #7d8c85;
+  --color-line: #dbe3dd;
+  --color-olive: #1e6b4e;
+  --color-olive-deep: #134a36;
+  --color-olive-wash: #e3efe8;
+  --color-coin: #b7801a;
+  --color-coin-wash: #f6ecd7;
+  --color-brick: #b23a2e;
+  --color-brick-wash: #f7e4e1;
+  --font-sans: var(--font-commissioner), system-ui, sans-serif;
+  --radius-card: 14px;
+}
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  background: var(--color-paper);
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum" 0;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Hatched fill for money set aside for the state. */
+.hatch-coin {
+  background-color: var(--color-coin-wash);
+  background-image: repeating-linear-gradient(135deg, var(--color-coin) 0 2px, transparent 2px 7px);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-olive);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
 }
