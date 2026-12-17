@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/client/api";
@@ -8,6 +8,7 @@ import { useBusinesses, useMe } from "@/lib/client/hooks";
 import { date } from "@/lib/client/format";
 import { parseAmount } from "@/lib/finance/money";
 import { todayIso } from "@/lib/finance/dates";
+import { exportBackup, importBackup } from "@/lib/local/store";
 import { LEGAL_FORM_LABELS, type TaxProfile, type TaxProfileSettings } from "@/lib/finance/tax-profile";
 import { Button, Disclaimer, Field, Input, Notice, Select, Sheet } from "@/components/ui";
 
@@ -29,6 +30,7 @@ export default function SettingsPage() {
       <TaxProfileEditor businessId={businessId} disabled={!owner} />
       <MyDataSection businessId={businessId} disabled={!owner} />
       <AiKeySection />
+      <BackupSection />
       {owner ? <DangerZone businessId={businessId} isDemo={business.is_demo} name={business.name} /> : null}
     </main>
   );
@@ -210,7 +212,7 @@ function MyDataSection({ businessId, disabled }: { businessId: string; disabled:
       {data?.connected ? (
         <>
           <p className="text-sm text-ink-soft">
-            Συνδεδεμένο{data.status?.last_sync_at ? `, τελευταίος συγχρονισμός ${date(data.status.last_sync_at.slice(0, 10))}` : ""}. Τα στοιχεία σύνδεσης είναι κρυπτογραφημένα και δεν εμφανίζονται ξανά.
+            Συνδεδεμένο{data.status?.last_sync_at ? `, τελευταίος συγχρονισμός ${date(data.status.last_sync_at.slice(0, 10))}` : ""}. Τα στοιχεία σύνδεσης μένουν μόνο σε αυτή τη συσκευή.
           </p>
           {data.status?.last_error ? <Notice tone="error">{data.status.last_error}</Notice> : null}
           {sync.data ? <Notice tone="ok">Ήρθαν {sync.data.imported} νέα παραστατικά.</Notice> : null}
@@ -223,7 +225,7 @@ function MyDataSection({ businessId, disabled }: { businessId: string; disabled:
       ) : (
         <fieldset disabled={disabled} className="space-y-3">
           <p className="text-sm text-ink-soft">
-            Στο myDATA της ΑΑΔΕ, με τους κωδικούς Taxisnet, κάνε «Εγγραφή στο myDATA REST API». Θα πάρεις όνομα χρήστη και κλειδί (subscription key). Το app μόνο διαβάζει παραστατικά, δεν στέλνει.
+            Στο myDATA της ΑΑΔΕ, με τους κωδικούς Taxisnet, κάνε «Εγγραφή στο myDATA REST API». Θα πάρεις όνομα χρήστη και κλειδί (subscription key). Το app μόνο διαβάζει παραστατικά, δεν στέλνει. Τα στοιχεία μένουν σε αυτή τη συσκευή και περνούν από τον server μόνο τη στιγμή του συγχρονισμού, χωρίς να αποθηκεύονται.
           </p>
           <Field label="Όνομα χρήστη API"><Input value={userId} onChange={(e) => setUserId(e.target.value)} autoComplete="off" /></Field>
           <Field label="Subscription key"><Input value={key} onChange={(e) => setKey(e.target.value)} type="password" autoComplete="off" /></Field>
@@ -250,33 +252,104 @@ function AiKeySection() {
   const remove = useMutation({ mutationFn: () => api("/api/me/ai-key", { method: "DELETE" }), onSuccess: () => client.invalidateQueries({ queryKey: qk.me() }) });
   return (
     <Sheet className="space-y-3">
-      <h2 id="ai" className="scroll-mt-20 font-semibold">Κλειδί AI (για όλες τις επιχειρήσεις σου)</h2>
+      <h2 id="ai" className="scroll-mt-20 font-semibold">Κλειδί AI (για φωτογραφίες και βοηθό)</h2>
       {me?.ai.ownKeyProvider ? (
         <>
-          <p className="text-sm text-ink-soft">Χρησιμοποιείς δικό σου κλειδί {me.ai.ownKeyProvider === "gemini" ? "Google Gemini" : "Anthropic"}, χωρίς ημερήσιο όριο της εφαρμογής.</p>
+          <p className="text-sm text-ink-soft">Ενεργό κλειδί {me.ai.ownKeyProvider === "gemini" ? "Google Gemini" : "Anthropic"}. Οι κλήσεις πάνε κατευθείαν από αυτή τη συσκευή στον πάροχο.</p>
           <Button variant="danger" busy={remove.isPending} onClick={() => remove.mutate()}>Αφαίρεση κλειδιού</Button>
         </>
       ) : (
         <>
           <p className="text-sm text-ink-soft">
-            {me?.ai.sharedAvailable
-              ? `Τώρα χρησιμοποιείς το κοινό κλειδί της εφαρμογής (έως ${me.ai.dailyLimit} κλήσεις την ημέρα). `
-              : "Η εφαρμογή δεν έχει κοινό κλειδί AI. "}
-            Δωρεάν κλειδί Gemini βγάζεις από το Google AI Studio. Στο δωρεάν πακέτο η Google μπορεί να χρησιμοποιεί τα δεδομένα για βελτίωση των μοντέλων της· με πληρωμένο λογαριασμό όχι.
+            Δωρεάν κλειδί Gemini βγάζεις σε ένα λεπτό από το Google AI Studio (aistudio.google.com, «Get API key»). Χωρίς κλειδί δουλεύουν όλα εκτός από την ανάγνωση φωτογραφιών και τον βοηθό. Στο δωρεάν πακέτο η Google μπορεί να χρησιμοποιεί τα δεδομένα για βελτίωση των μοντέλων της· με πληρωμένο λογαριασμό όχι.
           </p>
           <Field label="Πάροχος">
             <Select value={provider} onChange={(e) => setProvider(e.target.value as "gemini" | "anthropic")}>
-              <option value="gemini">Google Gemini</option>
+              <option value="gemini">Google Gemini (δωρεάν)</option>
               <option value="anthropic">Anthropic Claude</option>
             </Select>
           </Field>
-          <Field label="Κλειδί API" hint="Κρυπτογραφείται και δεν εμφανίζεται ξανά.">
+          <Field label="Κλειδί API" hint="Αποθηκεύεται μόνο σε αυτή τη συσκευή.">
             <Input value={key} onChange={(e) => setKey(e.target.value)} type="password" autoComplete="off" />
           </Field>
           {save.error ? <Notice tone="error">{save.error.message}</Notice> : null}
           <Button variant="secondary" busy={save.isPending} disabled={key.length < 20} onClick={() => save.mutate()}>Αποθήκευση κλειδιού</Button>
         </>
       )}
+    </Sheet>
+  );
+}
+
+function BackupSection() {
+  const client = useQueryClient();
+  const { data: me } = useMe();
+  const [includeKeys, setIncludeKeys] = useState(false);
+  const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const last = me?.lastBackupAt ?? null;
+
+  async function download() {
+    setBusy(true);
+    try {
+      const json = await exportBackup({ includeKeys });
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `tameio-backup-${todayIso()}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      setMessage({ tone: "ok", text: "Το αντίγραφο κατέβηκε. Κράτα το σε ασφαλές μέρος (π.χ. Google Drive ή email στον εαυτό σου)." });
+      client.invalidateQueries({ queryKey: qk.me() });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function restore(file: File) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const { businesses } = await importBackup(await file.text());
+      client.clear();
+      setMessage({ tone: "ok", text: `Επαναφέρθηκαν ${businesses} επιχειρήσεις.` });
+    } catch (e) {
+      setMessage({ tone: "error", text: e instanceof Error ? e.message : "Η επαναφορά απέτυχε." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet className="space-y-3">
+      <h2 id="backup" className="scroll-mt-20 font-semibold">Αντίγραφο ασφαλείας</h2>
+      <p className="text-sm text-ink-soft">
+        Όλα τα δεδομένα μένουν μόνο σε αυτή τη συσκευή. Αν σβηστούν τα δεδομένα του browser ή αλλάξεις κινητό, χάνονται, εκτός αν έχεις αντίγραφο. Κατέβαζε ένα κάθε λίγες εβδομάδες.
+        {last ? ` Τελευταίο: ${date(last.slice(0, 10))}.` : " Δεν έχεις κρατήσει ακόμα αντίγραφο."}
+      </p>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={includeKeys} onChange={(e) => setIncludeKeys(e.target.checked)} className="size-4 accent-olive" />
+        Μαζί με τα κλειδιά myDATA και AI (κράτα τότε το αρχείο ιδιωτικό)
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <Button busy={busy} onClick={download}>Λήψη αντιγράφου</Button>
+        <Button variant="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>Επαναφορά από αρχείο</Button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="application/json,.json"
+          className="sr-only"
+          aria-label="Αρχείο αντιγράφου"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) restore(f);
+            e.target.value = "";
+          }}
+        />
+      </div>
+      {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
+      <p className="text-xs text-ink-faint">Οι φωτογραφίες παραστατικών δεν μπαίνουν στο αντίγραφο, μόνο τα στοιχεία τους.</p>
     </Sheet>
   );
 }

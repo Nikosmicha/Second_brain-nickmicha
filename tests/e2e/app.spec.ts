@@ -1,143 +1,114 @@
 import { expect, test } from "@playwright/test";
-import { deleteUserByEmail, newInviteCode, signIn } from "./helpers";
+import { readFile } from "node:fs/promises";
 
-const stamp = Date.now().toString(36);
-const alice = `alice-${stamp}@e2e.local`;
-const bob = `bob-${stamp}@e2e.local`;
 const shots = "test-results/screens";
-
 test.describe.configure({ mode: "serial" });
 
-test.afterAll(async () => {
-  await deleteUserByEmail(alice);
-  await deleteUserByEmail(bob);
-});
-
-let demoUrl = "";
-
-test("new user: invite gate, demo business, tabs, second business and switching", async ({ page }) => {
-  page.on("pageerror", (e) => console.log("PAGEERROR", (e.stack ?? e.message).slice(0, 1200)));
-  await signIn(page, alice);
-
-  // Not an admin: the invite gate comes first.
-  await expect(page).toHaveURL(/\/invite/);
-  await page.getByLabel("Κωδικός").fill("WRONG-CODE1");
-  await page.getByRole("button", { name: "Συνέχεια" }).click();
-  await expect(page.getByText(/δεν είναι έγκυρος/)).toBeVisible();
-  await page.getByLabel("Κωδικός").fill(await newInviteCode());
-  await page.getByRole("button", { name: "Συνέχεια" }).click();
-
-  // First visit: onboarding with the one-click demo.
+test("single-user flow: demo, every tab, second business, switching, data kept after reload", async ({ page }) => {
+  page.on("pageerror", (e) => console.log("PAGEERROR", e.message));
+  await page.goto("/");
   await expect(page).toHaveURL(/\/app\/new\?first=1/);
-  await page.screenshot({ path: `${shots}/01-onboarding.png`, fullPage: true });
+  await expect(page.getByText(/Σύνδεση|Κωδικός πρόσκλησης/)).toHaveCount(0);
+  await page.screenshot({ path: `${shots}/01-first-run.png`, fullPage: true });
+
   await page.getByRole("button", { name: "Άνοιγμα demo επιχείρησης" }).click();
   await expect(page).toHaveURL(/\/app\/b\/[0-9a-f-]{36}$/);
-  demoUrl = page.url();
+  const demoUrl = page.url();
   await expect(page.getByRole("heading", { name: "Διαθέσιμο ταμείο" })).toBeVisible();
   await expect(page.getByText("Πραγματικό καθαρό κέρδος")).toBeVisible();
-  await expect(page.getByText("Demo", { exact: true })).toBeVisible();
   await page.screenshot({ path: `${shots}/02-overview.png`, fullPage: true });
 
-  await page.getByRole("button", { name: "Πώς βγαίνει αυτό το ποσό" }).click();
-  await expect(page.getByText("= Διαθέσιμο")).toBeVisible();
-
-  // Transactions and the review queue.
   await page.getByRole("link", { name: /Κινήσεις/ }).click();
-  await expect(page.getByRole("heading", { name: "Κινήσεις" })).toBeVisible();
-  await page.screenshot({ path: `${shots}/03-transactions.png`, fullPage: false });
   await page.getByRole("tab", { name: "Προς έλεγχο" }).click();
   const confirm = page.getByRole("button", { name: "Επιβεβαίωση" }).first();
   await expect(confirm).toBeVisible();
-  await page.screenshot({ path: `${shots}/04-review.png`, fullPage: false });
-  const select = page.getByLabel("Κατηγορία").first();
-  await select.selectOption({ index: 1 });
+  await page.getByLabel("Κατηγορία").first().selectOption({ index: 1 });
   await confirm.click();
-  await expect(page.getByText(/Ο κανόνας εφαρμόστηκε|Επιβεβαίωση/).first()).toBeVisible();
+  await expect(page.getByText(/Ο κανόνας εφαρμόστηκε/)).toBeVisible();
+  await page.screenshot({ path: `${shots}/03-review.png` });
 
-  // Taxes.
   await page.getByRole("link", { name: "Φόροι" }).click();
   await expect(page.getByRole("heading", { name: "Κουμπαράς φόρων" })).toBeVisible();
-  await expect(page.getByText("Φόρος εισοδήματος (εκτίμηση χρήσης)")).toBeVisible();
-  await page.screenshot({ path: `${shots}/05-taxes.png`, fullPage: true });
+  await page.screenshot({ path: `${shots}/04-taxes.png`, fullPage: true });
 
-  // Assistant without an AI key configured explains how to set it up.
   await page.getByRole("link", { name: "Βοηθός" }).click();
-  await expect(page.getByRole("heading", { name: "Βοηθός" })).toBeVisible();
-  await page.screenshot({ path: `${shots}/06-assistant.png` });
+  await expect(page.getByText(/Ο βοηθός δεν έχει ρυθμιστεί/)).toBeVisible();
 
-  // Add a second, empty business through the wizard.
+  // Data survives a full reload: it lives in IndexedDB on this device.
+  await page.goto(demoUrl);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Διαθέσιμο ταμείο" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Γραφιστικό Στούντιο/ })).toBeVisible();
+
+  // Second business through the wizard, then switch back.
   await page.getByRole("button", { name: /Αλλαγή επιχείρησης/ }).click();
   await page.getByRole("button", { name: "Προσθήκη επιχείρησης" }).click();
-  await expect(page).toHaveURL(/\/app\/new/);
-  await page.screenshot({ path: `${shots}/07a-new-business.png` });
   await page.getByLabel("Όνομα επιχείρησης").fill("Καφέ Λήμνος");
   await page.getByRole("button", { name: "Συνέχεια" }).click();
   await page.getByRole("radio", { name: "Ι.Κ.Ε." }).click();
   await page.getByRole("button", { name: "Συνέχεια" }).click();
   await page.getByRole("radio", { name: /ΦΠΑ ανά μήνα/ }).click();
   await page.getByRole("button", { name: "Συνέχεια" }).click();
-  await page.screenshot({ path: `${shots}/07-wizard.png` });
   await page.getByRole("button", { name: "Δημιουργία επιχείρησης" }).click();
   await expect(page).toHaveURL(/\/app\/b\/[0-9a-f-]{36}$/);
   expect(page.url()).not.toBe(demoUrl);
-  await expect(page.getByText("Καφέ Λήμνος").first()).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Διαθέσιμο ταμείο" })).toBeVisible();
   await expect(page.getByText("0,00 €").first()).toBeVisible();
 
-  // Switch back with the switcher: the demo's numbers return, the café's header is gone.
   await page.getByRole("button", { name: /Αλλαγή επιχείρησης/ }).click();
-  await page.screenshot({ path: `${shots}/08-switcher.png` });
+  await page.screenshot({ path: `${shots}/05-switcher.png` });
   await page.getByRole("button", { name: /Γραφιστικό Στούντιο/ }).click();
   await expect(page).toHaveURL(demoUrl);
-  await expect(page.getByText("Demo", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Επιχείρηση: Γραφιστικό Στούντιο/ })).toBeVisible();
 
-  // Consolidated view.
   await page.goto("/app/all");
-  await expect(page.getByRole("heading", { name: "Όλες οι επιχειρήσεις" })).toBeVisible();
   await expect(page.getByText("Καφέ Λήμνος")).toBeVisible();
-  await page.screenshot({ path: `${shots}/09-consolidated.png`, fullPage: true });
+  await page.screenshot({ path: `${shots}/06-consolidated.png`, fullPage: true });
 });
 
-test("another user cannot reach the first user's business through the API or the UI", async ({ page }) => {
-  expect(demoUrl).not.toBe("");
-  const businessId = demoUrl.split("/").pop()!;
-  await signIn(page, bob);
-  await page.getByLabel("Κωδικός").fill(await newInviteCode());
-  await page.getByRole("button", { name: "Συνέχεια" }).click();
+test("backup on one device, restore on a fresh one", async ({ page, browser }) => {
+  await page.goto("/app");
   await expect(page).toHaveURL(/\/app\/new/);
+  await page.getByRole("button", { name: "Άνοιγμα demo επιχείρησης" }).click();
+  await expect(page.getByRole("heading", { name: "Διαθέσιμο ταμείο" })).toBeVisible();
+  const amount = await page.locator("main p.num").first().textContent();
+  await page.goto(page.url() + "/settings");
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Λήψη αντιγράφου" }).click();
+  const download = await downloadPromise;
+  const path = await download.path();
+  const json = await readFile(path, "utf8");
+  expect(JSON.parse(json)).toMatchObject({ app: "tameio", format: 1 });
 
-  for (const path of ["", "/overview", "/taxes", "/documents", "/review", "/bank", "/assistant", "/mydata", "/tax-profile"]) {
-    const res = await page.request.get(`/api/businesses/${businessId}${path}`);
-    expect(res.status(), path).toBe(404);
-  }
-  expect((await page.request.patch(`/api/businesses/${businessId}`, { data: { name: "hacked" } })).status()).toBe(404);
-  expect((await page.request.delete(`/api/businesses/${businessId}`)).status()).toBe(404);
-  expect((await page.request.post(`/api/businesses/${businessId}/documents`, { data: { direction: "income", issue_date: "2026-01-01", net_cents: 1, vat_cents: 0 } })).status()).toBe(404);
-  expect((await page.request.put(`/api/businesses/${businessId}/mydata`, { data: { userId: "x", subscriptionKey: "xxxxxxxxxxxx" } })).status()).toBe(404);
-  const list = await (await page.request.get("/api/businesses")).json();
-  expect(list.businesses).toEqual([]);
-
-  await page.goto(demoUrl);
-  await expect(page.getByText("Η επιχείρηση δεν βρέθηκε")).toBeVisible();
-  await expect(page.getByText("Γραφιστικό Στούντιο")).toHaveCount(0);
+  const fresh = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const other = await fresh.newPage();
+  await other.goto("/app");
+  await expect(other).toHaveURL(/\/app\/new\?first=1/);
+  await other.getByLabel("Αρχείο αντιγράφου ασφαλείας").setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(json) });
+  await expect(other).toHaveURL(/\/app\/b\/[0-9a-f-]{36}$/);
+  await expect(other.locator("main p.num").first()).toHaveText(amount!);
+  await fresh.close();
 });
 
-test("PWA: manifest, icons, service worker and offline page", async ({ page, request }) => {
+test("PWA: installable and opens offline with data", async ({ page, context, request }) => {
   const manifest = await (await request.get("/manifest.webmanifest")).json();
   expect(manifest).toMatchObject({ display: "standalone", start_url: "/app", lang: "el" });
-  expect(manifest.icons.map((i: { sizes: string }) => i.sizes)).toEqual(expect.arrayContaining(["192x192", "512x512"]));
   for (const icon of manifest.icons) expect((await request.get(icon.src)).status()).toBe(200);
-  const sw = await request.get("/sw.js");
-  expect(sw.status()).toBe(200);
-  expect(sw.headers()["cache-control"]).toContain("no-cache");
-  expect((await request.get("/offline.html")).status()).toBe(200);
+  expect((await request.get("/sw.js")).headers()["cache-control"]).toContain("no-cache");
 
-  await page.goto("/login");
-  const registered = await page.evaluate(async () => {
-    const reg = await navigator.serviceWorker.ready;
-    return reg.active?.scriptURL ?? null;
+  await page.goto("/app");
+  await page.getByRole("button", { name: "Άνοιγμα demo επιχείρησης" }).click();
+  await expect(page.getByRole("heading", { name: "Διαθέσιμο ταμείο" })).toBeVisible();
+  const url = page.url();
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
   });
-  expect(registered).toContain("/sw.js");
-  await page.screenshot({ path: `${shots}/00-login.png` });
+  // Visit once more so the service worker (now controlling the page) caches this screen.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Διαθέσιμο ταμείο" })).toBeVisible();
+
+  await context.setOffline(true);
+  await page.goto(url);
+  await expect(page.getByRole("heading", { name: "Διαθέσιμο ταμείο" })).toBeVisible();
+  await expect(page.getByText("Πραγματικό καθαρό κέρδος")).toBeVisible();
+  await page.screenshot({ path: `${shots}/07-offline.png` });
+  await context.setOffline(false);
 });

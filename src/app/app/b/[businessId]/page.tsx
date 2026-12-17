@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { clsx } from "clsx";
 import { ChevronRight, Info } from "lucide-react";
-import { useOverview } from "@/lib/client/hooks";
+import { useBusinesses, useMe, useOverview } from "@/lib/client/hooks";
 import { date, eur, shortDate } from "@/lib/client/format";
 import type { OverviewData } from "@/lib/client/types";
 import { Disclaimer, Money, Notice, Sheet, Skeleton } from "@/components/ui";
@@ -28,6 +28,7 @@ export default function OverviewPage() {
           <ChevronRight className="size-4" aria-hidden />
         </Link>
       ) : null}
+      <BackupReminder businessId={businessId} />
       <ProfitLedger data={data} />
       <MonthlyProfit data={data} />
       <Forecast data={data} />
@@ -35,6 +36,22 @@ export default function OverviewPage() {
         <Disclaimer />
       </div>
     </main>
+  );
+}
+
+/** Data lives only on this device: nudge for a backup when there is real data and none in 30 days. */
+function BackupReminder({ businessId }: { businessId: string }) {
+  const { data: me } = useMe();
+  const { data: businesses } = useBusinesses();
+  const [now] = useState(() => Date.now());
+  if (!me || !businesses?.some((b) => !b.is_demo)) return null;
+  const last = me.lastBackupAt ? Date.parse(me.lastBackupAt) : 0;
+  if (now - last < 30 * 86_400_000) return null;
+  return (
+    <Link href={`/app/b/${businessId}/settings#backup`} className="flex items-center justify-between rounded-[var(--radius-card)] bg-olive-wash px-4 py-3 text-sm font-medium text-olive-deep">
+      <span>{me.lastBackupAt ? "Πέρασε μήνας από το τελευταίο αντίγραφο ασφαλείας" : "Κράτα αντίγραφο ασφαλείας των δεδομένων σου"}</span>
+      <ChevronRight className="size-4" aria-hidden />
+    </Link>
   );
 }
 

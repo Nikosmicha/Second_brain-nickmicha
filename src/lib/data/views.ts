@@ -1,4 +1,3 @@
-import "server-only";
 import { cashForecast, monthlySeries, overview, type OverviewInput } from "@/lib/finance/engine";
 
 /** The overview payload sent to the dashboard: numbers stay in cents, formatting happens in the UI. */

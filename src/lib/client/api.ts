@@ -1,30 +1,33 @@
 "use client";
+import { ApiError } from "./errors";
+import { handleLocal, matchLocal } from "@/lib/local/handlers";
 
-export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    public code?: string,
-  ) {
-    super(message);
-  }
-}
+export { ApiError };
 
+/**
+ * The screens talk to this function. Every app path is answered on this device (see
+ * lib/local/handlers); anything else (only the myDATA relay) goes to the network.
+ */
 export async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
-  const { json, ...rest } = init ?? {};
+  const method = (init?.method ?? "GET").toUpperCase();
+  const pathname = path.split("?")[0];
+  if (matchLocal(method, pathname)) {
+    const body = init?.json !== undefined ? init.json : init?.body;
+    try {
+      return (await handleLocal(method, path, body)) as T;
+    } catch (e) {
+      if (e instanceof ApiError) throw e;
+      console.error("[local]", method, pathname, e);
+      throw new ApiError(500, "Κάτι πήγε στραβά. Δοκίμασε ξανά.", "local");
+    }
+  }
   const res = await fetch(path, {
-    ...rest,
-    headers: { ...(json !== undefined ? { "Content-Type": "application/json" } : {}), ...(rest.headers ?? {}) },
-    body: json !== undefined ? JSON.stringify(json) : rest.body,
+    ...init,
+    headers: { ...(init?.json !== undefined ? { "Content-Type": "application/json" } : {}), ...(init?.headers ?? {}) },
+    body: init?.json !== undefined ? JSON.stringify(init.json) : init?.body,
     cache: "no-store",
-    credentials: "same-origin",
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    // A full page load on sign-out also throws away every cached query of the previous session.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    if (res.status === 401 && typeof window !== "undefined") window.location.href = "/login";
-    throw new ApiError(res.status, body.error ?? "Κάτι πήγε στραβά.", body.code);
-  }
+  if (!res.ok) throw new ApiError(res.status, body.error ?? "Κάτι πήγε στραβά.", body.code);
   return body as T;
 }

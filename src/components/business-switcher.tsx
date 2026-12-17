@@ -1,10 +1,9 @@
 "use client";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { clsx } from "clsx";
-import { Check, ChevronDown, LayoutGrid, LogOut, Plus, Settings, Shield } from "lucide-react";
-import { useBusinesses, useMe } from "@/lib/client/hooks";
+import { Check, ChevronDown, LayoutGrid, Plus, Settings } from "lucide-react";
+import { useBusinesses } from "@/lib/client/hooks";
 import { LEGAL_FORM_LABELS } from "@/lib/finance/tax-profile";
 import { BottomSheet } from "./ui";
 
@@ -31,7 +30,6 @@ export function BusinessSwitcher({ currentId, currentName }: { currentId: string
   const [open, setOpen] = useState(false);
   const router = useRouter();
   const { data: businesses } = useBusinesses();
-  const { data: me } = useMe();
 
   const go = (href: string) => {
     setOpen(false);
@@ -92,16 +90,6 @@ export function BusinessSwitcher({ currentId, currentName }: { currentId: string
               <Settings className="size-5 text-olive" aria-hidden /> Ρυθμίσεις επιχείρησης
             </button>
           ) : null}
-          {me?.user.isAdmin ? (
-            <Link href="/admin" className="flex items-center gap-3 rounded-xl px-2 py-2.5 hover:bg-olive-wash">
-              <Shield className="size-5 text-olive" aria-hidden /> Προσκλήσεις
-            </Link>
-          ) : null}
-          <form action="/auth/signout" method="post">
-            <button type="submit" className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-ink-soft hover:bg-olive-wash">
-              <LogOut className="size-5" aria-hidden /> Αποσύνδεση {me?.user.email ? <span className="truncate text-xs text-ink-faint">({me.user.email})</span> : null}
-            </button>
-          </form>
         </div>
       </BottomSheet>
     </>

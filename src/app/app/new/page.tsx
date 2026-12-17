@@ -1,11 +1,12 @@
 "use client";
-import { Suspense, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { clsx } from "clsx";
 import { api } from "@/lib/client/api";
 import { qk } from "@/lib/client/keys";
 import { parseAmount } from "@/lib/finance/money";
+import { importBackup } from "@/lib/local/store";
 import { APP_NAME } from "@/lib/brand";
 import { Button, Disclaimer, Field, Input, Notice, Sheet } from "@/components/ui";
 
@@ -61,6 +62,14 @@ function Wizard() {
     client.invalidateQueries({ queryKey: qk.businesses() });
     router.replace(`/app/b/${id}`);
   };
+  const restoreRef = useRef<HTMLInputElement>(null);
+  const restore = useMutation({
+    mutationFn: async (file: File) => importBackup(await file.text()),
+    onSuccess: () => {
+      client.clear();
+      router.replace("/app");
+    },
+  });
   const demo = useMutation({ mutationFn: () => api<{ id: string }>("/api/businesses/demo", { method: "POST" }), onSuccess: ({ id }) => done(id) });
   const create = useMutation({
     mutationFn: () =>
@@ -100,6 +109,26 @@ function Wizard() {
           <Button className="mt-3 w-full" variant="secondary" busy={demo.isPending} onClick={() => demo.mutate()}>
             Άνοιγμα demo επιχείρησης
           </Button>
+          {first ? (
+            <div className="mt-3 border-t border-line pt-3">
+              <button type="button" className="text-sm font-semibold text-olive underline underline-offset-4" onClick={() => restoreRef.current?.click()}>
+                Έχεις αντίγραφο ασφαλείας; Επαναφορά
+              </button>
+              <input
+                ref={restoreRef}
+                type="file"
+                accept="application/json,.json"
+                className="sr-only"
+                aria-label="Αρχείο αντιγράφου ασφαλείας"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) restore.mutate(f);
+                  e.target.value = "";
+                }}
+              />
+              {restore.error ? <div className="mt-2"><Notice tone="error">{restore.error.message}</Notice></div> : null}
+            </div>
+          ) : null}
         </Sheet>
 
       <ol className="mb-3 flex gap-1.5" aria-label="Βήματα">

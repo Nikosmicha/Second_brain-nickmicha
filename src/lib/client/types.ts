@@ -78,4 +78,5 @@ export interface Me {
   user: { id: string; email: string | null; isAdmin: boolean };
   access: boolean;
   ai: { ownKeyProvider: "gemini" | "anthropic" | null; sharedAvailable: boolean; sharedProvider: string | null; dailyLimit: number };
+  lastBackupAt?: string | null;
 }

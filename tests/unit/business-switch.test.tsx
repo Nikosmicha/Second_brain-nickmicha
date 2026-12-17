@@ -56,35 +56,34 @@ function overviewFor(id: string, availableCents: number) {
 
 let releaseB: (() => void) | null = null;
 
+// The screens read data through api(); answer it here, with business B arriving late.
+vi.mock("@/lib/client/api", () => ({
+  ApiError: class ApiError extends Error {},
+  api: vi.fn(async (path: string) => {
+    if (path === "/api/businesses") {
+      return {
+        businesses: [
+          { id: A, name: "Αλφα Ατομική", afm: null, legal_form: "individual", is_demo: false, role: "owner", created_at: "1" },
+          { id: B, name: "Βήτα ΙΚΕ", afm: null, legal_form: "ike", is_demo: false, role: "owner", created_at: "2" },
+        ],
+      };
+    }
+    if (path === "/api/me") return { user: { id: "local", email: null, isAdmin: false }, access: true, ai: {}, lastBackupAt: new Date().toISOString() };
+    if (path === `/api/businesses/${A}/overview`) return overviewFor(A, 111_111_11);
+    if (path === `/api/businesses/${B}/overview`) {
+      await new Promise<void>((r) => (releaseB = r));
+      return overviewFor(B, 222_222_22);
+    }
+    throw new Error(`unexpected ${path}`);
+  }),
+}));
+
 beforeEach(() => {
   window.localStorage.clear();
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-      if (url === "/api/businesses") {
-        return json({
-          businesses: [
-            { id: A, name: "Αλφα Ατομική", afm: null, legal_form: "individual", is_demo: false, role: "owner", created_at: "1" },
-            { id: B, name: "Βήτα ΙΚΕ", afm: null, legal_form: "ike", is_demo: false, role: "owner", created_at: "2" },
-          ],
-        });
-      }
-      if (url === "/api/me") return json({ user: { id: "u", email: "u@x", isAdmin: false }, access: true, ai: {} });
-      if (url === `/api/businesses/${A}/overview`) return json(overviewFor(A, 111_111_11));
-      if (url === `/api/businesses/${B}/overview`) {
-        await new Promise<void>((r) => (releaseB = r)); // B's data arrives late
-        return json(overviewFor(B, 222_222_22));
-      }
-      return new Response("{}", { status: 404 });
-    }),
-  );
 });
 
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
 });
 
 describe("business switch", () => {

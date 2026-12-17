@@ -1,8 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * End-to-end checks against a production build and the local Supabase stack
- * (`npm run db:start`, then `npm run build`). Mobile viewport 390×844.
+ * End-to-end checks against a production build (`npm run build` first). Mobile viewport 390×844.
  */
 export default defineConfig({
   testDir: "tests/e2e",
@@ -37,7 +36,7 @@ export default defineConfig({
   ],
   webServer: {
     command: "npm run start -- -H 127.0.0.1 -p 3000",
-    url: "http://127.0.0.1:3000/login",
+    url: "http://127.0.0.1:3000/manifest.webmanifest",
     reuseExistingServer: true,
     timeout: 120_000,
   },
